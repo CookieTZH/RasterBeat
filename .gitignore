@@ -1,0 +1,7 @@
+# Build output (keep vendor binaries under third_party/ tracked)
+/build/
+/build_*/
+/out/
+/*.exe
+/*.pdb
+/*.log
