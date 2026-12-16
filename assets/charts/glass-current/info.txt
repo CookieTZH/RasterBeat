@@ -1,0 +1,8 @@
+Name: Glass Current
+Composer: RasterBeat Synth Lab
+Illustrator: RasterBeat Synth Lab
+Charter: RasterBeat
+Level: IN Lv.12
+Audio: audio.ogg
+Image: cover.png
+Chart: chart.json

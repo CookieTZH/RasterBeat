@@ -1,0 +1,54 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Ninja + Release (build/)",
+      "description": "Primary RasterBeat build: Ninja generator, Release, output in build/.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SDL3_DIR": "${sourceDir}/third_party/SDL3/lib/cmake/SDL3"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Ninja + Debug (build_debug/)",
+      "description": "Debug build with symbols; not used for releases or the USB backup.",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build_debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTests": false,
+        "stopOnFailure": false
+      }
+    }
+  ]
+}

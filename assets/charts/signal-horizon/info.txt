@@ -1,0 +1,8 @@
+Name: Signal Horizon
+Composer: RasterBeat Synth Lab
+Illustrator: RasterBeat Synth Lab
+Charter: RasterBeat
+Level: IN Lv.14
+Audio: audio.ogg
+Image: cover.png
+Chart: chart.json

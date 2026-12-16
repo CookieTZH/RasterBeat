@@ -2,52 +2,89 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <utility>
 
 namespace rb {
 namespace {
+
+// An unhit head becomes Miss at note.time + kBadWindow + kMissEpsilon. The tiny
+// epsilon keeps an input delivered at exactly note.time + 180 ms eligible for
+// Bad (the miss deadline is strictly after the Bad boundary), while anything
+// beyond 180 ms is no longer a candidate. All automatic event times are fixed
+// at schedule time, so chunking advanceTo() never moves a deadline.
 constexpr double kMissEpsilon = 1e-7;
+// Tolerance for boundary comparisons and "same time" candidate tie-breaks.
 constexpr double kCompareEpsilon = 1e-9;
+// A zero-length hold's tail is scheduled this much after its head so an input
+// at exactly note.time can judge the head before the tail auto-completes.
+constexpr double kZeroHoldEpsilon = 1e-9;
+// Releasing a hold at/after endTime (within this tolerance) counts as held
+// through; only relevant for zero-length holds whose tail event is a hair
+// later. Normal holds complete via their tail event before a release is seen.
+constexpr double kReleaseEpsilon = 1e-9;
+
+constexpr int kKindAutoHead = 0;
+constexpr int kKindMissDeadline = 1;
+constexpr int kKindHoldTail = 2;
+
 } // namespace
 
 GameSession::GameSession(const Chart& chart, bool autoplay) : chart_(&chart), autoplay_(autoplay) {
-    totalJudgements_ = chart.totalJudgements();
     reset(autoplay);
 }
 
 void GameSession::reset(bool autoplay) {
     autoplay_ = autoplay;
     now_ = 0.0;
+    totalJudgements_ = chart_ != nullptr ? chart_->totalJudgements() : 0;
     judgedPoints_ = 0;
-    perfect_ = good_ = bad_ = miss_ = 0;
-    combo_ = maxCombo_ = 0;
+    perfect_ = 0;
+    good_ = 0;
+    bad_ = 0;
+    miss_ = 0;
+    combo_ = 0;
+    maxCombo_ = 0;
     records_.clear();
     while (!autoQueue_.empty()) autoQueue_.pop();
-    heldBySlot_.clear();
-    if (chart_) {
-        totalJudgements_ = chart_->totalJudgements();
+    downSlots_.clear();
+    if (chart_ != nullptr)
         states_.assign(chart_->notes.size(), NoteRuntimeState{});
-    } else {
+    else
         states_.clear();
-    }
     scheduleEvents();
 }
 
+// Build the automatic event timeline once. Every non-fake note contributes:
+//   * autoplay: auto head Perfect at note.time (kind 0); holds also get an auto
+//     tail Perfect at note.endTime() (kind 2).
+//   * normal play: Drags get an auto head Perfect at note.time (kind 0);
+//     Tap/Flick/Hold heads get a Miss deadline at note.time + Bad + epsilon
+//     (kind 1); holds also get a tail event at note.endTime() (kind 2).
+// The priority queue orders by time, then kind (head < miss deadline < tail),
+// then note index, which makes equal-time ordering stable and deterministic.
 void GameSession::scheduleEvents() {
-    if (!chart_) return;
+    if (chart_ == nullptr) return;
     for (std::size_t i = 0; i < chart_->notes.size(); ++i) {
         const Note& note = chart_->notes[i];
         if (note.fake) continue;
         const int index = static_cast<int>(i);
         if (autoplay_) {
-            autoQueue_.push({note.time, 0, index});
-            if (note.type == NoteType::Hold) autoQueue_.push({note.endTime(), 2, index});
+            autoQueue_.push({note.time, kKindAutoHead, index});
+            if (note.type == NoteType::Hold) autoQueue_.push({note.endTime(), kKindHoldTail, index});
+            continue;
+        }
+        if (note.type == NoteType::Drag) {
+            autoQueue_.push({note.time, kKindAutoHead, index});
         } else {
-            if (note.type == NoteType::Drag) {
-                autoQueue_.push({note.time, 0, index});
-            } else {
-                autoQueue_.push({note.time + kBadWindow + kMissEpsilon, 1, index});
-            }
-            if (note.type == NoteType::Hold) autoQueue_.push({note.endTime(), 2, index});
+            autoQueue_.push({note.time + kBadWindow + kMissEpsilon, kKindMissDeadline, index});
+        }
+        if (note.type == NoteType::Hold) {
+            // A zero-length hold's tail is scheduled a hair after its head so
+            // an input at exactly note.time can judge the head first and then
+            // complete the tail.
+            const double tailTime = note.endTime() > note.time ? note.endTime() : note.time + kZeroHoldEpsilon;
+            autoQueue_.push({tailTime, kKindHoldTail, index});
         }
     }
 }
@@ -80,7 +117,7 @@ void GameSession::applyJudgement(Judgement judgement) {
 }
 
 void GameSession::record(int noteIndex, Judgement judgement, double judgeTime, double offsetSec, bool tail) {
-    if (!chart_ || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
+    if (chart_ == nullptr || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
     const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
     JudgeRecord entry;
     entry.time = judgeTime;
@@ -91,11 +128,12 @@ void GameSession::record(int noteIndex, Judgement judgement, double judgeTime, d
     entry.lineIndex = note.lineIndex;
     entry.positionX = note.positionX;
     entry.tail = tail;
+    entry.noteIndex = noteIndex;
     records_.push_back(entry);
 }
 
 void GameSession::judgeHead(int noteIndex, Judgement judgement, double judgeTime, double offsetSec) {
-    if (!chart_ || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
+    if (chart_ == nullptr || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
     NoteRuntimeState& state = states_[static_cast<std::size_t>(noteIndex)];
     if (state.headJudged) return;
     const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
@@ -105,13 +143,16 @@ void GameSession::judgeHead(int noteIndex, Judgement judgement, double judgeTime
     if (note.type == NoteType::Hold) {
         const bool goodHead = judgement == Judgement::Perfect || judgement == Judgement::Good;
         state.holding = goodHead && !state.tailJudged;
+        if (!state.holding) state.slot = -1;
     }
     record(noteIndex, judgement, judgeTime, offsetSec, false);
     applyJudgement(judgement);
 }
 
-void GameSession::judgeTail(int noteIndex, Judgement judgement, double judgeTime) {
-    if (!chart_ || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
+void GameSession::judgeTail(int noteIndex, Judgement judgement, double judgeTime, double offsetSec) {
+    if (chart_ == nullptr || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
+    const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
+    if (note.type != NoteType::Hold) return;
     NoteRuntimeState& state = states_[static_cast<std::size_t>(noteIndex)];
     if (state.tailJudged) return;
     state.tailJudged = true;
@@ -119,42 +160,48 @@ void GameSession::judgeTail(int noteIndex, Judgement judgement, double judgeTime
     state.tailJudgedAt = judgeTime;
     state.holding = false;
     state.slot = -1;
-    record(noteIndex, judgement, judgeTime, 0.0, true);
+    record(noteIndex, judgement, judgeTime, offsetSec, true);
     applyJudgement(judgement);
 }
 
 void GameSession::processAutoEvent(const AutoEvent& event) {
-    if (!chart_ || event.noteIndex < 0 || event.noteIndex >= static_cast<int>(chart_->notes.size())) return;
+    if (chart_ == nullptr) return;
+    if (event.noteIndex < 0 || event.noteIndex >= static_cast<int>(chart_->notes.size())) return;
     const Note& note = chart_->notes[static_cast<std::size_t>(event.noteIndex)];
     if (note.fake) return;
     NoteRuntimeState& state = states_[static_cast<std::size_t>(event.noteIndex)];
 
-    if (event.kind == 0) {
-        // Automatic head hit: drags in normal play, every note in autoplay.
+    if (event.kind == kKindAutoHead) {
+        // Automatic head hit: Drags in normal play, every non-fake note in
+        // autoplay. A manual press might already have judged a Drag head in
+        // normal play? No: Drags are never candidates, so this is the only
+        // path. Guard anyway.
         if (state.headJudged) return;
         if (!autoplay_ && note.type != NoteType::Drag) return;
         judgeHead(event.noteIndex, Judgement::Perfect, event.time, 0.0);
         return;
     }
-    if (event.kind == 1) {
-        // Miss deadline for a manual note head.
+
+    if (event.kind == kKindMissDeadline) {
+        // The head was not hit within the Bad window; it becomes Miss exactly
+        // at the fixed deadline time.
         if (state.headJudged) return;
         judgeHead(event.noteIndex, Judgement::Miss, event.time, event.time - note.time);
         return;
     }
+
     // Hold tail.
     if (note.type != NoteType::Hold || state.tailJudged) return;
-    const bool heldThrough =
-        state.headJudged && state.holding &&
-        (state.head == Judgement::Perfect || state.head == Judgement::Good);
+    const bool heldThrough = state.headJudged && state.holding &&
+                             (state.head == Judgement::Perfect || state.head == Judgement::Good);
     if (heldThrough)
-        judgeTail(event.noteIndex, Judgement::Perfect, event.time);
+        judgeTail(event.noteIndex, Judgement::Perfect, event.time, event.time - note.endTime());
     else
-        judgeTail(event.noteIndex, Judgement::Miss, event.time);
+        judgeTail(event.noteIndex, Judgement::Miss, event.time, event.time - note.endTime());
 }
 
 void GameSession::advanceTo(double songTime) {
-    if (!chart_) return;
+    if (chart_ == nullptr) return;
     if (!std::isfinite(songTime)) return;
     if (songTime < now_) songTime = now_;
     while (!autoQueue_.empty() && autoQueue_.top().time <= songTime) {
@@ -166,23 +213,40 @@ void GameSession::advanceTo(double songTime) {
 }
 
 int GameSession::findCandidate(double time, const InputEvent& input) const {
-    if (!chart_) return -1;
+    if (chart_ == nullptr) return -1;
+    const bool pointer = input.pointer;
+    double pointerX = 0.5;
+    if (pointer) pointerX = std::isfinite(input.xNorm) ? std::clamp(input.xNorm, 0.0, 1.0) : 0.5;
+
     int best = -1;
-    double bestTimeDistance = 1.0e9;
-    double bestXDistance = 1.0e9;
+    double bestTimeDistance = 0.0;
+    double bestXDistance = 0.0;
     for (std::size_t i = 0; i < chart_->notes.size(); ++i) {
         const Note& note = chart_->notes[i];
-        if (note.fake || note.type == NoteType::Drag) continue;
+        if (note.fake) continue;
+        // Candidate heads are Tap / Flick / Hold only. Drags are automatic and
+        // Fake notes never participate.
+        if (note.type != NoteType::Tap && note.type != NoteType::Flick && note.type != NoteType::Hold) continue;
         if (states_[i].headJudged) continue;
         const double timeDistance = std::abs(note.time - time);
-        if (timeDistance > kBadWindow + 1e-9) continue;
-        double xDistance = 0.0;
-        if (input.pointer) xDistance = std::abs(noteXNormalized(static_cast<int>(i), note.time) - input.xNorm);
-        const bool better =
-            timeDistance < bestTimeDistance - kCompareEpsilon ||
-            (std::abs(timeDistance - bestTimeDistance) <= kCompareEpsilon &&
-             (xDistance < bestXDistance - kCompareEpsilon ||
-              (std::abs(xDistance - bestXDistance) <= kCompareEpsilon && (best < 0 || static_cast<int>(i) < best))));
+        if (timeDistance > kBadWindow + kCompareEpsilon) continue;
+        // Pointer x is compared against where the note is at the input time
+        // (the note moves with its judge line); keyboard slots ignore x.
+        const double xDistance =
+            pointer ? std::abs(noteXNormalized(static_cast<int>(i), time) - pointerX) : 0.0;
+
+        bool better = false;
+        if (best < 0) {
+            better = true;
+        } else if (timeDistance < bestTimeDistance - kCompareEpsilon) {
+            better = true;
+        } else if (std::abs(timeDistance - bestTimeDistance) <= kCompareEpsilon) {
+            if (xDistance < bestXDistance - kCompareEpsilon) {
+                better = true;
+            } else if (std::abs(xDistance - bestXDistance) <= kCompareEpsilon && static_cast<int>(i) < best) {
+                better = true;
+            }
+        }
         if (better) {
             best = static_cast<int>(i);
             bestTimeDistance = timeDistance;
@@ -193,61 +257,102 @@ int GameSession::findCandidate(double time, const InputEvent& input) const {
 }
 
 double GameSession::noteXNormalized(int noteIndex, double time) const {
-    if (!chart_ || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return 0.5;
+    if (chart_ == nullptr || noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return 0.5;
     const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
     if (note.lineIndex < 0 || note.lineIndex >= static_cast<int>(chart_->lines.size())) return 0.5;
     const LineState state = chart_->lines[static_cast<std::size_t>(note.lineIndex)].stateAt(time);
-    return 0.5 + state.x + note.positionX * kPgrWidth;
+    return 0.5 + state.x + static_cast<double>(note.positionX) * static_cast<double>(kPgrWidth);
 }
 
 void GameSession::onInput(const InputEvent& input) {
-    if (!chart_ || autoplay_) return;
+    if (chart_ == nullptr || autoplay_) return; // autoplay ignores manual input
     if (!std::isfinite(input.time)) return;
-    const double time = std::max(input.time, now_);
+    if (input.slot < 0) return;
+
+    // Input timestamps are song time. A stale timestamp (delivered after the
+    // engine already advanced past it) is clamped to the current time; the
+    // judgement then happens at the clamped time.
+    double time = input.time;
+    if (time < now_) time = now_;
+    // Resolve every automatic event up to the input time first. This makes the
+    // outcome independent of how advanceTo() was chunked before the input was
+    // delivered: an input at time T always sees the same auto history (< T)
+    // and the same auto events at exactly T processed before the press.
     advanceTo(time);
 
     if (!input.down) {
-        auto found = heldBySlot_.find(input.slot);
-        if (found == heldBySlot_.end()) return;
+        auto found = downSlots_.find(input.slot);
+        if (found == downSlots_.end()) return; // release of a slot that is not down: ignore
         const int noteIndex = found->second;
-        heldBySlot_.erase(found);
+        downSlots_.erase(found);
         if (noteIndex < 0 || noteIndex >= static_cast<int>(chart_->notes.size())) return;
         NoteRuntimeState& state = states_[static_cast<std::size_t>(noteIndex)];
-        state.slot = -1;
-        const bool earlyRelease = state.holding && !state.tailJudged;
+        if (!state.holding || state.tailJudged) return; // hold already completed/missed
+        const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
         state.holding = false;
-        if (earlyRelease) {
-            const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
-            judgeTail(noteIndex, Judgement::Miss, time);
-            if (!records_.empty()) records_.back().offsetSec = time - note.endTime();
+        state.slot = -1;
+        if (time + kReleaseEpsilon >= note.endTime()) {
+            // Released at/after the hold end: held through. In practice this
+            // only triggers for zero-length holds, whose tail event is a hair
+            // after endTime; normal holds are completed by their tail event in
+            // advanceTo() above before the release is examined.
+            judgeTail(noteIndex, Judgement::Perfect, note.endTime(), 0.0);
+        } else {
+            // Released early: the tail is Miss, judged at the release time.
+            judgeTail(noteIndex, Judgement::Miss, time, time - note.endTime());
         }
         return;
     }
 
-    // One physical press can only start one hold.
-    if (heldBySlot_.find(input.slot) != heldBySlot_.end()) return;
+    // ---- down event -------------------------------------------------------
+    // A physical press judges at most one note. A slot that is already down
+    // ignores repeated down events (key repeat / duplicate pointer events).
+    if (downSlots_.find(input.slot) != downSlots_.end()) return;
 
     const int noteIndex = findCandidate(time, input);
-    if (noteIndex < 0) return;
+    if (noteIndex < 0) {
+        // Nothing in the window. The press is still a real press: the slot is
+        // down and must be released before it can judge another note. This
+        // prevents an early press (or key repeat) from hitting a note later.
+        downSlots_.emplace(input.slot, -1);
+        return;
+    }
+
     const Note& note = chart_->notes[static_cast<std::size_t>(noteIndex)];
     const double offset = time - note.time;
     const double distance = std::abs(offset);
     Judgement judgement = Judgement::Bad;
-    if (distance <= kPerfectWindow + 1e-9)
+    if (distance <= kPerfectWindow + kCompareEpsilon)
         judgement = Judgement::Perfect;
-    else if (distance <= kGoodWindow + 1e-9)
+    else if (distance <= kGoodWindow + kCompareEpsilon)
         judgement = Judgement::Good;
 
     judgeHead(noteIndex, judgement, time, offset);
     NoteRuntimeState& state = states_[static_cast<std::size_t>(noteIndex)];
     if (note.type == NoteType::Hold && state.holding) {
+        // Perfect/Good head: bind the pressing slot so releasing it early can
+        // miss the tail, and a second press on the same slot cannot start
+        // another hold while this one is active.
         state.slot = input.slot;
-        heldBySlot_[input.slot] = noteIndex;
+        downSlots_.emplace(input.slot, noteIndex);
+    } else {
+        downSlots_.emplace(input.slot, -1);
     }
 }
 
 void GameSession::finish() {
-    advanceTo(1.0e9);
+    if (chart_ == nullptr) return;
+    // Drain the whole timeline in the same priority order advanceTo() uses:
+    // unhit heads miss at their deadline, pending holds complete (still held) or
+    // miss (already released / bad / missed head), Drags auto-hit.
+    double lastTime = now_;
+    while (!autoQueue_.empty()) {
+        const AutoEvent event = autoQueue_.top();
+        autoQueue_.pop();
+        if (event.time > lastTime) lastTime = event.time;
+        processAutoEvent(event);
+    }
+    now_ = lastTime;
 }
 
 PlayResult GameSession::result() const {
@@ -259,18 +364,32 @@ PlayResult GameSession::result() const {
     result.totalJudgements = totalJudgements_;
     result.combo = combo_;
     result.maxCombo = maxCombo_;
+
     if (totalJudgements_ > 0) {
-        const double weighted = static_cast<double>(perfect_) + 0.65 * static_cast<double>(good_);
-        result.accuracy = weighted / static_cast<double>(totalJudgements_);
-        result.score = static_cast<int>(std::floor(result.accuracy * 1000000.0 + 1e-9));
+        // Exact rational arithmetic: Perfect = 20/20, Good = 13/20 (0.65).
+        // accuracy = (20*perfect + 13*good) / (20*total)
+        // score    = floor(accuracy * 1,000,000)
+        //          = floor((20*perfect + 13*good) * 1,000,000 / (20*total))
+        const std::int64_t weighted = 20LL * static_cast<std::int64_t>(perfect_) +
+                                      13LL * static_cast<std::int64_t>(good_);
+        const std::int64_t total = static_cast<std::int64_t>(totalJudgements_);
+        const std::int64_t denominator = 20LL * total;
+        result.accuracy = static_cast<double>(weighted) / static_cast<double>(denominator);
+        std::int64_t score = (weighted * 1000000LL) / denominator;
+        score = std::clamp<std::int64_t>(score, 0LL, 1000000LL);
+        result.score = static_cast<int>(score);
+        result.allPerfect = perfect_ == totalJudgements_;
+        result.fullCombo = (perfect_ + good_) == totalJudgements_;
+        // accuracy >= 0.70  <=>  20*perfect + 13*good >= 14*total (exact).
+        result.cleared = weighted >= 14LL * total;
     } else {
-        result.accuracy = 1.0;
-        result.score = 1000000;
+        // No judged points (empty chart or only Fake notes): agreed semantics.
+        result.accuracy = 0.0;
+        result.score = 0;
+        result.allPerfect = false;
+        result.fullCombo = false;
+        result.cleared = false;
     }
-    result.score = std::clamp(result.score, 0, 1000000);
-    result.allPerfect = totalJudgements_ > 0 && perfect_ == totalJudgements_;
-    result.fullCombo = totalJudgements_ > 0 && (perfect_ + good_) == totalJudgements_;
-    result.cleared = totalJudgements_ > 0 && result.accuracy >= 0.70;
     return result;
 }
 

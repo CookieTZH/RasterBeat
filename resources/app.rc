@@ -1,0 +1,53 @@
+// RasterBeat Win32 resources.
+//
+//   ID 1 ICON          -> rasterbeat.ico (the project's own icon, copied from
+//                         D:\RasterBeat\icon\rasterbeat.ico; never redrawn)
+//   ID 1 RT_MANIFEST   -> app.manifest (Win10/11 compatibility, PerMonitorV2 DPI,
+//                         long path awareness)
+//   ID 1 VERSIONINFO   -> executable properties shown by Explorer
+//
+// Resource file paths are resolved relative to this directory; CMake adds
+// resources/ to the windres include path.
+
+1 ICON "rasterbeat.ico"
+
+// Optional custom application manifest. Disabled by default: the MinGW-w64
+// binutils used for the official build auto-generates a default RT_MANIFEST
+// (resource ID 1, longPathAware + asInvoker), and a custom manifest at ID 1
+// collides with it at link time (".rsrc merge failure: multiple non-default
+// manifests"). SDL3 requests PerMonitorV2 DPI awareness at runtime, so the
+// default manifest is sufficient. Configure with
+// -DRASTERBEAT_EMBED_CUSTOM_MANIFEST=ON on toolchains that do not auto-add one.
+#ifdef RB_EMBED_CUSTOM_MANIFEST
+1 24 "app.manifest"
+#endif
+
+1 VERSIONINFO
+FILEVERSION 0, 1, 0, 0
+PRODUCTVERSION 0, 1, 0, 0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "RasterBeat"
+            VALUE "FileDescription", "RasterBeat - 个人、非官方、非商业的 Phigros 读谱器"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "InternalName", "rasterbeat"
+            VALUE "LegalCopyright", "RasterBeat project; icon provided by the project owner"
+            VALUE "OriginalFilename", "rasterbeat.exe"
+            VALUE "ProductName", "RasterBeat"
+            VALUE "ProductVersion", "0.1.0"
+            VALUE "Comments", "Unofficial, non-commercial personal project. No official Phigros assets included."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

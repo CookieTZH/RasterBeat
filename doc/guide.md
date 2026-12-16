@@ -1,0 +1,204 @@
+# RasterBeat 主指引
+
+> [!NOTE]
+>
+> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+>
+> 对应代码 `src/main.cpp`、`src/app/`
+
+本文带你在本机完成“构建并启动 RasterBeat → 读一张谱 → 真正玩一局 → 导入社区谱面 → 调设置与资源包 → 用命令行截图”的完整流程；不讲谱面字段与模块内部，分别见[谱面格式参考](./reference/chart-format.md)与[架构概览](./dev/architecture.md)。
+
+## 前置条件
+
+- Windows 10 19044 及以上或 Windows 11（当前验证环境为 Windows 10 19044 虚拟机）。
+- MinGW-w64 g++ 16.2、CMake 3.24+、Ninja 在 `PATH` 中；也可换用兼容的 C++20 工具链并调整 `SDL3_DIR`。
+- 仓库已带 SDL3 3.4.22、miniaudio、stb、nlohmann/json、miniz，无需联网拉依赖。
+- 系统或本机目录中有可用的 OpenGL 3.3 Core 驱动。只有 GDI Generic 1.1 的虚拟机请先看“常见问题”的 Mesa 条目。
+
+## 构建并启动
+
+在仓库根目录执行。首次配置会写入 `build/`，之后只增量构建。
+
+```powershell
+cmake --preset default
+cmake --build --preset default
+ctest --test-dir build --output-on-failure
+.\build\rasterbeat.exe
+```
+
+成功标志：测试全部通过，随后出现 1280×800 的深色 **谱面库** 窗口，左侧是品牌图标与导航，中间是三张内置演示谱卡片。
+
+> [!WARNING]
+>
+> 直接双击 `rasterbeat.exe` 前请确认 `build/SDL3.dll`、`build/assets/` 与 `build/resources/` 与 exe 位于同一目录（构建后会自动复制）。只复制 exe 会启动失败。
+
+首次启动不写入仓库：设置与用户曲库位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`respacks/`）。内置演示谱从 `build/assets/charts/` 只读加载。窗口首次打开时应看到：
+
+<p align="center">
+  <img src="./img/app/app-01-library-dark.png" alt="深色谱面库：左侧导航，中间三张原创演示谱卡片与导入更多谱面占位，右侧选中谱面详情与开始游玩按钮" width="70%">
+</p>
+
+## 读一张谱并开始游玩
+
+**谱面库** 页左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。
+
+1. 选一张演示谱（例如 **Neon Raster**），确认右下 **开始游玩** 可用。
+2. 点击后进入 16:9 舞台：左上暂停、顶部居中连击、右上 7 位分数、顶部进度条、中央动态判定线与音符。
+3. 用键盘或鼠标/触摸击打音符；音符到达判定线时按对应时机按下。
+
+成功标志：连击与分数随击打增长；漏掉音符时连击清零并出现 Miss；进度条随时间推进。
+
+<p align="center">
+  <img src="./img/app/app-06-game-dark.png" alt="游玩界面：模糊封面背景、两条动态判定线、蓝色 Tap 音符、金色与灰色命中圆环，顶部显示连击 54 与分数 0360000，左上暂停与自动演示标识" width="70%">
+</p>
+
+### 操作与判定
+
+| 操作 | 按键 / 动作 | 说明 |
+| :--- | :--- | :--- |
+| 击打 Tap / Flick / Hold 头 | `D` `F` `J` `K` `Space` | 任意键匹配时间窗内最近的未判定音符；同时多押需要多个键/指针 |
+| 指针击打 | 鼠标左键、触摸 | 以指针在舞台内的横向位置参与匹配；时间距离优先，时间相同再选横向最近 |
+| 按住 Hold | 保持按键/指针不松开 | 头判 Perfect/Good 后保持到长按结束，尾判 Perfect 并再计 1 个判定点 |
+| 暂停 / 继续 | `Esc`，或左上暂停按钮 | 暂停时音频时钟冻结、输入槽清空 |
+| 自动演示 | **设置 → 游玩 → 自动演示** | 所有音符自动 Perfect，仍显示 HUD 与结算，适合读谱与展示 |
+| 指针拖拽 | 按住不放 | 松手才结束；拖出控件不会误取消已开始的滑块/滚动 |
+
+判定窗口：Perfect ±80 ms、Good ±160 ms、Bad ±180 ms；超过 180 ms 未命中判 Miss；早于 −180 ms 的输入忽略。Drag 自动 Perfect。Hold 计 2 个判定点，其余各 1 个。分数与准确率公式见[架构概览的判定与计分](./dev/architecture.md#判定与计分)。
+
+> [!TIP]
+>
+> 想只看谱面而不想被 Miss 打断：在设置里打开 **自动演示**，再开始游玩。自动演示同样走完整判定与结算，可直接验证谱面音画对齐。
+
+### 暂停与结算
+
+- 局中按 `Esc` 或点左上暂停：背景保留当前画面并压暗，弹出 **已暂停** 卡片；可 **继续游玩**、**重新开始**、**返回谱面库**。
+- 全曲结束并完成判定后弹出结算：显示 **ALL PERFECT / FULL COMBO / CLEAR** 标签、7 位分数、准确率、最大连击与 Perfect/Good/Bad/Miss 数量；可 **再来一次** 或 **返回谱面库**。
+- 结算触发条件为判定全部完成且歌曲时间到达“音频时长与内容结束的较大值 + 尾音”；暂停期间不会触发。
+
+<p align="center">
+  <img src="./img/app/app-08-result-dark.png" alt="结算界面：ALL PERFECT 标签、分数 1000000、准确率 100.00%、最大连击 150，以及 Perfect 150、Good 0、Bad 0、Miss 0 四格统计" width="70%">
+</p>
+
+## 导入社区谱面
+
+谱面库右上角提供两种导入方式，也可以把文件或文件夹直接拖进窗口。
+
+1. 导入 `.pez` / `.zip`：点 **导入 .pez**，选择包文件；或把文件拖入窗口。
+2. 导入文件夹：点 **导入文件夹**，选择包含 `chart.json` 的谱面文件夹；或把文件夹拖入窗口。
+3. 导入成功：右下角出现“已导入 …”Toast，曲库多出一张卡片并自动选中；导入失败：出现错误 Toast，原曲库不变。
+
+支持来源与字段见[谱面格式参考](./reference/chart-format.md)。当前构建**不支持** Kipphi KPA 与 PEC `.pec`；遇到时会给出明确错误，不会崩溃。无音频或音频损坏的谱面仍会导入并显示，但详情页的 **开始游玩** 会被禁用，并说明原因。
+
+> [!WARNING]
+>
+> 导入会复制文件到用户曲库 `%APPDATA%\CookieTZH\RasterBeat\charts\`，不修改原包；同名导入会自动生成唯一目录名，不会覆盖已有谱面。请只导入你信任来源的谱面与资源包。
+
+## 调设置与换肤
+
+侧栏 **设置** 页包含以下分组，修改会立即生效并保存到 `settings.json`；右上 **重置默认** 可恢复默认值。
+
+| 分组 | 项 | 说明 |
+| :--- | :--- | :--- |
+| 游玩 | 音符流速 | 0.5–2.0，只改变视觉滚动速度，不改变判定时间与音频时钟 |
+| 游玩 | 自动演示 | 进入游玩时全自动 Perfect |
+| 音频 | 音频偏移 | −200..+200 ms；正值让谱面相对音频延后，用于补偿声画延迟 |
+| 音频 | 音乐音量 | 0–100%，实时作用于音频回调输出 |
+| 外观 | 主题 | 深色 / 浅色；同时更新窗口深色标题栏与界面颜色 |
+| 外观 | 减少动效 | 关闭页面/控件过渡，状态变化瞬到稳态 |
+| 谱面库 | 曲库路径 | 显示用户曲库位置；**打开文件夹**、**重新扫描** |
+| 资源包 | 内置 / 社区资源包 | 选择音符贴图与打击特效皮肤；默认“内置（Fluent 绘制）”；找不到所选包时回退内置 |
+
+<p align="center">
+  <img src="./img/app/app-03-settings-dark.png" alt="设置页：左侧游玩与音频卡片（音符流速、自动演示、音频偏移、音乐音量），右侧外观与谱面库卡片，以及资源包选择区" width="70%">
+</p>
+
+> [!NOTE]
+>
+> 截图使用隔离的 `--user-dir build\screenshot_user`，因此“曲库路径”显示为 `build\screenshot_user\charts`，避免暴露个人目录；正常运行时该路径是 `%APPDATA%\CookieTZH\RasterBeat\charts`。截图中的资源包来自本地 `assets/presets/`，公开仓库不包含它们。
+
+**资源包** 是可选皮肤：内置绘制始终可用；资源包只改变音符/打击特效等皮肤表现，不改变判定、时钟与计分。本机开发时可在 `assets/presets/` 放入社区资源包，或把包放到用户目录 `respacks/` 后重新扫描。公开仓库不包含这些社区包；使用与再分发边界见[资源包指南](./guides/resource-pack-guide.md)与[素材来源与许可](../assets/NOTICE-来源与许可.md)。
+
+浅色主题截图见 `doc/img/app/app-02-library-light.png` 与 `doc/img/app/app-04-settings-light.png`；深色与浅色共用同一布局与控件，仅 token 不同。
+
+## 用命令行截图与自动演示验证
+
+除交互模式外，`rasterbeat.exe` 支持无人工点击的验证模式；日志默认写到 `<exe 目录>/rasterbeat.log`，也可用 `--log <file>` 指定。以下命令均在仓库根目录执行。
+
+```powershell
+# 曲库深色截图
+.\build\rasterbeat.exe --page library --theme dark --screenshot build\screenshots\library.png
+
+# 游玩第 17.1 秒的自动演示画面
+.\build\rasterbeat.exe --page game --chart "Neon Raster" --at 17.1 --autoplay --screenshot build\screenshots\game.png
+
+# 暂停 / 结算遮罩
+.\build\rasterbeat.exe --page game --chart "Neon Raster" --at 17.1 --overlay pause --screenshot build\screenshots\pause.png
+.\build\rasterbeat.exe --page game --chart "Neon Raster" --overlay result --screenshot build\screenshots\result.png
+
+# 用某个资源包截一张游戏图（--pack 只影响本次运行，不写入设置）
+.\build\rasterbeat.exe --page game --chart "Neon Raster" --at 17.1 --pack relics-of-stars --screenshot build\screenshots\game-pack.png
+
+# 跑完整局自动演示并退出（校验 AP / 1,000,000 / 完成时间）
+.\build\rasterbeat.exe --autoplay-run --chart "Neon Raster" --log build\autoplay.log
+```
+
+成功标志：截图模式输出 `[screenshot] OK frames=...` 且 PNG 生成；`--autoplay-run` 输出 AP 通过并以退出码 0 结束。命令参数与默认值以 `--help` 为准；无音频设备时，截图模式仍按 `--at` 的确定性帧渲染，但 `--autoplay-run` 需要设备时钟。
+
+> [!NOTE]
+>
+> 截图模式使用虚拟时间推进约 55 帧，让页面过渡、弹层入场与 Toast 稳定；音频设备可用时会把音频定位到 `--at` 后暂停，音频不可用时只渲染确定性画面。自动化截图脚本见 `scripts/capture_screenshots.ps1`。
+
+## 做完之后检查
+
+- [ ] `cmake --preset default`、`cmake --build --preset default`、`ctest --test-dir build --output-on-failure` 均成功。
+- [ ] 启动后能看到三张内置演示谱；切换卡片时右侧详情同步更新。
+- [ ] 进入 **Neon Raster** 能完整游玩或自动演示到结算；`--autoplay-run` 报告 AP / 1,000,000。
+- [ ] 暂停、继续、重新开始、返回曲库都可用；暂停期间音频与进度冻结。
+- [ ] 能导入一个 `.pez` 或谱面文件夹；坏包/坏 JSON 被拒绝且原曲库不变。
+- [ ] 设置修改会在重启后保留；深浅主题与减少动效生效。
+- [ ] 资源包列表能看到本地预设；选中后游戏内音符/特效使用对应皮肤，取消后回退内置绘制。
+- [ ] 截图与日志生成成功；README 中的截图与实际界面一致。
+
+## 常见问题
+
+**启动时报“OpenGL 3.3 is required / GDI Generic 1.1”**
+
+当前虚拟机只有 GDI Generic 1.1，需要软件 OpenGL。把 Mesa llvmpipe 的 `opengl32.dll`、`libgallium_wgl.dll`、`libLLVM-23.dll` 等同目录 DLL 放到 `rasterbeat.exe` 旁（开发环境在 `build_tools/mesa/x64/`，最终备份的 `build/` 已带）；程序会自动设置 `GALLIUM_DRIVER=llvmpipe`。不要在没有 Mesa 的机器上只复制 `opengl32.dll` 一个文件。
+
+**启动后提示音频设备不可用**
+
+`AudioEngine::init()` 打不开默认播放设备时会给出错误提示并阻止游玩，读谱与设置仍可使用。请检查系统输出设备；远程桌面/无声卡环境可先解决设备问题，不要用“假时钟”继续游玩。截图模式在无音频设备时仍可渲染确定性画面。
+
+**导入 `.pez` 提示“路径穿越”或拒绝**
+
+导入器会拒绝包含绝对路径、盘符、`..`、空名或控制字符的压缩包，并限制单文件 256 MiB / 总量 1 GiB / 4096 条目。请用可信来源重新打包，不要修改安全限制绕过。
+
+**导入的谱面没有声音或“开始游玩”是灰的**
+
+曲库没有找到音频，或音频无法被 OGG/MP3/WAV/FLAC 解码。此时曲库仍会列出谱面，但详情页会禁用开始并说明原因。补齐可解码的音频文件后重新导入即可。
+
+**一个文件夹里有多个难度谱面，只导入了其中一首**
+
+当前一个文件夹/一个 `.pez` 对应一首谱，优先 `info` 的 `Chart` 提示或 `chart.json`。请把不同难度拆成独立目录后分别导入。
+
+**资源包列表是空的**
+
+把 Phira 格式资源包放到 `%APPDATA%\CookieTZH\RasterBeat\respacks\`（或开发环境的 `assets/presets/`）后点 **重新扫描**。公开仓库不带社区包；包格式与授权见[资源包指南](./guides/resource-pack-guide.md)。
+
+**截图命令卡住不退出**
+
+Mesa llvmpipe 下 `SDL_DestroyWindow` 会挂起，应用使用 `shutdown → flush → std::_Exit` 快速退出；请确认 exe 与 Mesa DLL 同目录，并查看 `build/rasterbeat.log` 或 `--log` 指定的日志。`--screenshot` 的 PNG 必须位于可写目录。
+
+## 变更记录
+
+| 日期 | 版本 | 修改内容 | 作者 |
+| :--- | :--- | :--- | :--- |
+| 2026-12-16 | v0.1.0-dev | 首版；构建、曲库、游玩、导入、设置、资源包与截图验证 | lead |
+
+## 相关文档
+
+- [谱面格式参考](./reference/chart-format.md)
+- [资源包指南](./guides/resource-pack-guide.md)
+- [架构概览](./dev/architecture.md)
+- [音频时钟决策记录](./adr/0001-audio-clock-source.md)
+- [素材来源与许可](../assets/NOTICE-来源与许可.md)

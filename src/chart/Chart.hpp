@@ -52,6 +52,12 @@ struct Ease {
     float y2 = 1.0f;
     float left = 0.0f;
     float right = 1.0f;
+    // Optional sub-range of the easing curve, used when a speed event is cut
+    // short by a later / overlapping event. 0..1 means "use the whole curve".
+    // Additive fields (defaults keep the original behaviour); only
+    // JudgeLine::finalize() sets them.
+    float clipStart = 0.0f;
+    float clipEnd = 1.0f;
 
     [[nodiscard]] double eval(double u) const;
 };
