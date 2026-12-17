@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0-dev.2 ｜ 更新 2026-12-17 ｜ 状态 稳定
 >
 > 本页是 `doc/` 的唯一入口。新增文档必须在本页登记；未创建的文档只在“规划中”列出，不提供死链。
 
@@ -15,6 +15,7 @@
 | 想导入自己的音频与谱面 | [主指引](./guide.md) 的“导入社区谱面” → [谱面格式参考](./reference/chart-format.md) |
 | 想换资源包皮肤 | [资源包指南](./guides/resource-pack-guide.md) → [素材来源与许可](../assets/NOTICE-来源与许可.md) |
 | 想改引擎代码 | [架构概览](./dev/architecture.md) → [音频时钟决策记录](./adr/0001-audio-clock-source.md) |
+| 想了解 Phigros 风格选歌界面 | [Phigros 风格选歌界面规格](./reference/phigros-web-ui-spec.md) → [选歌界面指引](./guides/song-select-guide.md) |
 | 想了解下一阶段 Phira 风格 UI 对齐 | [Phira 界面对齐参考规格](./reference/phira-ui-spec.md) → [接口契约](../src/phi/README.md) |
 | 想备份或恢复工作目录 | [备份与恢复](./dev/backup.md) |
 | 想写或改文档 | [文档格式规范](./STYLE.md) → [文档模板](./templates/readme.md) |
@@ -26,19 +27,25 @@
 | 文档 | 类型 | 状态 | 最后更新 |
 | :--- | :--- | :--- | :--- |
 | [STYLE.md](./STYLE.md) | 格式规范 | 稳定 | 2026-12-16 |
-| [guide.md](./guide.md) | 主指引 | 稳定 | 2026-12-16 |
-| [resource-pack-guide.md](./guides/resource-pack-guide.md) | 专题指引 | 稳定 | 2026-12-16 |
-| [chart-format.md](./reference/chart-format.md) | 参考手册 | 稳定 | 2026-12-16 |
-| [phira-ui-spec.md](./reference/phira-ui-spec.md) | 参考手册（外部整理稿） | 草稿 | 2026-12-16 |
-| [architecture.md](./dev/architecture.md) | 开发者文档 | 稳定 | 2026-12-16 |
-| [backup.md](./dev/backup.md) | 开发者文档 | 稳定 | 2026-12-16 |
+| [guide.md](./guide.md) | 主指引 | 稳定 | 2026-12-17 |
+| [song-select-guide.md](./guides/song-select-guide.md) | 专题指引 | 稳定 | 2026-12-17 |
+| [resource-pack-guide.md](./guides/resource-pack-guide.md) | 专题指引 | 稳定 | 2026-12-17 |
+| [chart-format.md](./reference/chart-format.md) | 参考手册 | 稳定 | 2026-12-17 |
+| [phigros-web-ui-spec.md](./reference/phigros-web-ui-spec.md) | 参考手册（外部整理稿 + 实现说明） | 稳定 | 2026-12-17 |
+| [phira-ui-spec.md](./reference/phira-ui-spec.md) | 参考手册（外部整理稿） | 草稿 | 2026-12-17 |
+| [architecture.md](./dev/architecture.md) | 开发者文档 | 稳定 | 2026-12-17 |
+| [backup.md](./dev/backup.md) | 开发者文档 | 稳定 | 2026-12-17 |
 | [0001-audio-clock-source.md](./adr/0001-audio-clock-source.md) | 决策记录 | 已接受 | 2026-12-16 |
-| [README.md](../README.md) | 项目门面 | 快照 | 2026-12-16 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录 | 稳定 | 2026-12-16 |
+| [README.md](../README.md) | 项目门面 | 快照 | 2026-12-17 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录 | 稳定 | 2026-12-17 |
 
-素材与许可说明位于 [assets/NOTICE-来源与许可.md](../assets/NOTICE-来源与许可.md)，资源包格式接入层说明位于 [src/respack/README.md](../src/respack/README.md)；两者不属于 `doc/` 的七类文档，但在素材与皮肤相关流程中作为必读入口。
+素材与许可说明位于 [assets/NOTICE-来源与许可.md](../assets/NOTICE-来源与许可.md)；选歌模块的 API/数据/偏差说明位于 [src/phigros/README.md](../src/phigros/README.md)；资源包格式接入层说明位于 [src/respack/README.md](../src/respack/README.md)。三者不属于 `doc/` 的七类文档，但在素材、选歌与皮肤相关流程中作为必读入口。
 
-`phira-ui-spec.md` 是外部整理稿，保留原始章节编号与 Phira 源码行号引用；入库时只调整了标题层级与头部说明。它描述的是下一阶段目标界面，**当前构建尚未实现**；接口契约见 [src/phi/README.md](../src/phi/README.md)。
+`phigros-web-ui-spec.md` 是外部整理稿（保留原始章节与截图实测数值），入库时调整了标题层级与头部，并在文末追加“RasterBeat 实现说明”（实现位置、验收结果、与规格的偏差、已知限制）。它对应的选歌页已落地并作为默认启动页；操作见[选歌界面指引](./guides/song-select-guide.md)。`phira-ui-spec.md` 是另一条 Phira 线的参考，**当前构建尚未实现**；接口契约见 [src/phi/README.md](../src/phi/README.md)。
+
+> [!NOTE]
+>
+> 本地/备份额外包含 6 首 Phira 社区演示曲（`assets/charts/community-*`，已 `.gitignore`）与 5 套社区资源包（`assets/presets/`）；公开 Git 仓库不包含它们。`doc/img/app/` 中选歌页/谱面库截图含社区曲画面，仅用于记录本地演示；公开 clone 只有 3 首原创演示曲。详见 [NOTICE](../assets/NOTICE-来源与许可.md)。
 
 ## 规划中的文档（未创建）
 
@@ -77,6 +84,7 @@
 | :--- | :--- | :--- | :--- |
 | 2026-12-16 | v0.1.0-dev | 首版文档地图与目录职责 | — |
 | 2026-12-16 | v0.1.0-dev | 登记 v0.1.0-dev 已落地文档；未实现文档移入“规划中”，避免死链 | lead |
+| 2026-12-17 | v0.1.0-dev.2 | 登记选歌指南、Phigros 选歌规格实现说明与 `src/phigros`；社区演示曲/截图边界说明 | lead |
 
 ## 相关文档
 

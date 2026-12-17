@@ -79,12 +79,24 @@ function Run-Shot {
 $userArgs = @()
 $tempUserDir = $false
 if ($UserDir) {
+    # The default screenshot user dir is disposable: start from a clean state so
+    # records.json / settings.json left by an aborted run cannot leak in.
+    if ($UserDir -eq "build\screenshot_user") {
+        Remove-Item -Recurse -Force $UserDir -ErrorAction SilentlyContinue
+        $tempUserDir = $true
+    } else {
+        $tempUserDir = -not (Test-Path $UserDir)
+    }
     $userArgs = @("--user-dir", $UserDir)
-    $tempUserDir = -not (Test-Path $UserDir)
 }
 $packArgs = @()
 if ($Pack) { $packArgs = @('--pack', $Pack) }
 
+# New default page (Phigros-style song select): app-10..15. Old Fluent pages
+# keep their explicit --page values: app-01..08 + optional app-09 pack shot.
+# app-11/12 use Glass Current (an original song, present in any clone) so the
+# --demo-records overlay works for both the public 3-song clone and the local
+# 9-song workspace (community songs are local-only).
 $shots = @(
     @{ Name = "app-01-library-dark";   Args = @("--page", "library",  "--theme", "dark") + $userArgs },
     @{ Name = "app-02-library-light";  Args = @("--page", "library",  "--theme", "light") + $userArgs },
@@ -93,11 +105,18 @@ $shots = @(
     @{ Name = "app-05-about-dark";     Args = @("--page", "about",    "--theme", "dark") + $userArgs },
     @{ Name = "app-06-game-dark";      Args = @("--page", "game", "--chart", "Neon Raster", "--at", "17.1", "--autoplay") + $userArgs },
     @{ Name = "app-07-pause-dark";     Args = @("--page", "game", "--chart", "Neon Raster", "--at", "17.1", "--autoplay", "--overlay", "pause") + $userArgs },
-    @{ Name = "app-08-result-dark";    Args = @("--page", "game", "--chart", "Neon Raster", "--overlay", "result") + $userArgs }
+    @{ Name = "app-08-result-dark";    Args = @("--page", "game", "--chart", "Neon Raster", "--overlay", "result") + $userArgs },
+    @{ Name = "app-10-songselect-1440x780"; Args = @("--page", "select", "--width", "1440", "--height", "780") + $userArgs },
+    @{ Name = "app-11-songselect-in";  Args = @("--page", "select", "--width", "1440", "--height", "780", "--song", "Glass Current", "--difficulty", "in", "--demo-records") + $userArgs },
+    @{ Name = "app-12-songselect-ez-played"; Args = @("--page", "select", "--width", "1440", "--height", "780", "--song", "Glass Current", "--difficulty", "ez", "--demo-records") + $userArgs },
+    @{ Name = "app-13-songselect-1280x800"; Args = @("--page", "select", "--width", "1280", "--height", "800") + $userArgs },
+    @{ Name = "app-14-songselect-sort-name"; Args = @("--page", "select", "--width", "1440", "--height", "780", "--sort", "name", "--difficulty", "at") + $userArgs },
+    @{ Name = "app-15-songselect-at";  Args = @("--page", "select", "--width", "1440", "--height", "780", "--song", "Signal Horizon", "--difficulty", "at", "--demo-records") + $userArgs }
 )
 if ($Pack) {
     $shots += @{ Name = "app-09-game-pack"; Args = @("--page", "game", "--chart", "Neon Raster", "--at", "17.1", "--autoplay") + $userArgs + $packArgs }
 }
+$shots = $shots | Sort-Object { $_.Name }
 
 Write-Host "RasterBeat screenshot capture"
 Write-Host "  exe: $Exe"

@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0-dev.2 ｜ 更新 2026-12-17 ｜ 状态 稳定
 >
 > 对应代码 `src/respack/`、`src/app/PlayPage.cpp`、`src/app/Pages.cpp`
 

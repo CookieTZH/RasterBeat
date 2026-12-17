@@ -9,6 +9,9 @@
 // Usage (run from the workspace root):
 //   build_t3/run/render_smoke.exe                  interactive demo
 //   build_t3/run/render_smoke.exe --screenshots    render the four PNGs and exit
+//   build_t3/run/render_smoke.exe --selftest       25 synthetic-input interaction checks
+//   build_t3/run/render_smoke.exe --skew-demo --out build_tools/render_skew
+//                                                  skew/parallelogram/polygon pixel self-check
 //   build_t3/run/render_smoke.exe --out build_t3   output directory for screenshots
 //
 // Interactive keys: F1 dark theme, F2 light theme, F3 toggle About dialog,
@@ -26,6 +29,9 @@
 #include "render/Renderer.hpp"
 #include "ui/Theme.hpp"
 #include "ui/Ui.hpp"
+
+#include "stb_image.h"
+#include "stb_image_write.h"
 
 #include <SDL3/SDL.h>
 
@@ -1137,17 +1143,261 @@ int runSelfTest(Renderer& r, AppState& app, UiContext& ui) {
     return failures;
 }
 
+// ---------------------------------------------------------------------------
+// Skew / parallelogram / convex-polygon self-check (--skew-demo, T6/task-7)
+//
+// Renders a deterministic test sheet to <out>/render_skew_test.png, reads the
+// PNG back and asserts exact pixel colors at chosen points. The points prove:
+//   * solid parallelogram edges follow CSS skewX(-15deg): top edge shifted RIGHT,
+//     bottom edge shifted LEFT; the AABB corners outside the slanted shape stay
+//     background;
+//   * skewBounds() anchors the shape by its visible AABB;
+//   * an upright image clipped to a slanted shape: image quadrant boundaries
+//     stay vertical/horizontal (content upright) while the shape's own edges are
+//     slanted (top-left / bottom-right / right-bottom cut off);
+//   * tint, alpha (over a known background), source sub-rect + Cover, and the
+//     CSS-box drawSkewedImage() convenience;
+//   * AA triangle gradient (alpha 1 -> 0), alpha convex quad, and the skewed
+//     placeholder fallback for an invalid texture.
+// ---------------------------------------------------------------------------
+int runSkewDemo(Renderer& r, const std::string& outDir) {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(outDir), ec);
+    int failures = 0;
+    auto check = [&](const char* name, bool ok) {
+        std::printf("[%s] skew: %s\n", ok ? "PASS" : "FAIL", name);
+        if (!ok) ++failures;
+    };
+    auto near = [](int actual, int expected, int tol) { return std::abs(actual - expected) <= tol; };
+
+    // ---- geometry helpers: CSS skewX(-15deg) == top right / bottom left ----
+    {
+        const auto p = rb::skewBox({4.0f, 5.0f, 100.0f, 50.0f}, -15.0f);
+        check("skewBox: bottomShift = -h*tan(15deg) (top right, bottom left)",
+            std::fabs(p.bottomShift - (-50.0f * 0.267949f)) < 0.01f);
+        check("skewBox: top edge shifted right by 0.5*h*tan15",
+            std::fabs(p.x - (4.0f + 0.5f * 50.0f * 0.267949f)) < 0.01f);
+        const auto b = p.bounds();
+        check("skewBox: AABB is wider than the CSS box by |h*tan15|",
+            std::fabs(b.x - (4.0f - 0.5f * 50.0f * 0.267949f)) < 0.01f &&
+                std::fabs(b.w - (100.0f + 50.0f * 0.267949f)) < 0.01f);
+        const auto q = rb::skewBounds({640.0f, 77.0f, 780.0f, 480.0f}, -15.0f);
+        const auto qb = q.bounds();
+        check("skewBounds: tight AABB equals the input bounds",
+            std::fabs(qb.x - 640.0f) < 0.01f && std::fabs(qb.y - 77.0f) < 0.01f &&
+                std::fabs(qb.w - 780.0f) < 0.01f && std::fabs(qb.h - 480.0f) < 0.01f);
+        check("skewBounds: top edge width reduced by |h*tan15| and shifted right",
+            std::fabs(q.x - (640.0f + 480.0f * 0.267949f)) < 0.01f &&
+                std::fabs(q.w - (780.0f - 480.0f * 0.267949f)) < 0.01f);
+    }
+
+    // ---- 120x120 test image: TL red, TR green, BL blue, BR yellow ----
+    const int sw = 120;
+    const int sh = 120;
+    std::vector<unsigned char> src(static_cast<size_t>(sw) * static_cast<size_t>(sh) * 4u, 255u);
+    for (int y = 0; y < sh; ++y) {
+        for (int x = 0; x < sw; ++x) {
+            unsigned char* p = &src[(static_cast<size_t>(y) * static_cast<size_t>(sw) + static_cast<size_t>(x)) * 4u];
+            p[3] = 255;
+            if (x < sw / 2) {
+                p[0] = 255;
+                p[1] = 0;
+                p[2] = 0; // red
+            } else {
+                p[0] = 0;
+                p[1] = 255;
+                p[2] = 0; // green
+            }
+            if (y >= sh / 2) {
+                if (x < sw / 2) {
+                    p[0] = 0;
+                    p[1] = 0;
+                    p[2] = 255; // blue
+                } else {
+                    p[0] = 255;
+                    p[1] = 255;
+                    p[2] = 0; // yellow
+                }
+            }
+        }
+    }
+    const std::string srcPath = outDir + "/skew_test_src.png";
+    if (!stbi_write_png(srcPath.c_str(), sw, sh, 4, src.data(), sw * 4)) {
+        std::printf("[FAIL] skew: cannot write %s\n", srcPath.c_str());
+        return 1;
+    }
+    const Texture tex = r.loadTexture(srcPath);
+    check("test texture loaded", tex.valid());
+    const Texture missing;
+
+    // ---- draw the test sheet (window 1100x760, art in the top-left 900x620) ----
+    const Color bg = Color::hex(0x101010); // env = (16, 16, 16)
+    r.beginFrame(bg);
+    r.drawText("T6 skew primitives self-check", 60.0f, 34.0f,
+        {.size = 18.0f, .weight = FontWeight::SemiBold, .color = Color::hex(0xD0D0D0), .valign = TextVAlign::Middle});
+
+    // A: solid parallelogram from a CSS layout box, fillSkewedRect(box, -15deg).
+    //    box {60,90,220,80}: top edge x=70.72..290.72, bottom x=49.28..269.28.
+    r.fillSkewedRect({60.0f, 90.0f, 220.0f, 80.0f}, -15.0f, Color::hex(0x00C8FF));
+
+    // B: solid parallelogram anchored by its visible AABB: {60,210,240,70}.
+    //    top edge x=78.76..300, bottom x=60..281.24.
+    r.fillParallelogram(rb::skewBounds({60.0f, 210.0f, 240.0f, 70.0f}, -15.0f), Color::hex(0xFF7800));
+
+    // C: upright cover image clipped to a slanted shape, AABB {380,90,240,150}.
+    //    top edge x=420.19..620, bottom x=380..579.81. Image content (upright,
+    //    cover): red|green split at x=500, red/blue split at y=165.
+    r.drawParallelogramImage(tex, rb::skewBounds({380.0f, 90.0f, 240.0f, 150.0f}, -15.0f), {.fit = ImageFit::Cover});
+
+    // D: tint + source sub-rect (right half: green top / yellow bottom) + Cover,
+    //    AABB {660,90,200,150}; content split at y=165; tint (0.5, 1, 1, 1).
+    {
+        rb::SkewImageOptions o;
+        o.fit = ImageFit::Cover;
+        o.source = {0.5f, 0.0f, 0.5f, 1.0f};
+        o.tint = {0.5f, 1.0f, 1.0f, 1.0f};
+        r.drawParallelogramImage(tex, rb::skewBounds({660.0f, 90.0f, 200.0f, 150.0f}, -15.0f), o);
+    }
+
+    // E: alpha test: green top-right quadrant, tint alpha 0.5, AABB {660,300,200,120}.
+    {
+        rb::SkewImageOptions o;
+        o.fit = ImageFit::Cover;
+        o.source = {0.5f, 0.0f, 0.5f, 0.5f};
+        o.tint = {1.0f, 1.0f, 1.0f, 0.5f};
+        r.drawParallelogramImage(tex, rb::skewBounds({660.0f, 300.0f, 200.0f, 120.0f}, -15.0f), o);
+    }
+
+    // I: CSS-box convenience drawSkewedImage(box, -15deg) + Stretch + source red
+    //    quadrant. box {60,300,220,70}: top x=69.38..289.38, bottom x=50.62..270.62.
+    {
+        rb::SkewImageOptions o;
+        o.fit = ImageFit::Stretch;
+        o.source = {0.0f, 0.0f, 0.5f, 0.5f};
+        r.drawSkewedImage(tex, {60.0f, 300.0f, 220.0f, 70.0f}, -15.0f, o);
+    }
+
+    // F: AA triangle with alpha gradient (cyan 1.0 at x=380 -> 0.0 at x=620, y=530).
+    r.fillTriangleGradient({380.0f, 480.0f}, {620.0f, 480.0f}, {380.0f, 580.0f}, {380.0f, 530.0f},
+        {620.0f, 530.0f}, Color::hex(0x00FFFF, 1.0f), Color::hex(0x00FFFF, 0.0f));
+
+    // G: alpha convex quad (trapezoid) white 0.5 over the dark background.
+    {
+        const Vec2 pts[4] = {{480.0f, 330.0f}, {620.0f, 330.0f}, {640.0f, 400.0f}, {500.0f, 400.0f}};
+        r.fillConvexPolygon(pts, Color::white(0.5f));
+    }
+
+    // H: missing-image placeholder clipped to a slanted shape, AABB {60,470,220,110}.
+    r.drawParallelogramImage(missing, rb::skewBounds({60.0f, 470.0f, 220.0f, 110.0f}, -15.0f));
+
+    r.endFrame();
+
+    const std::string outPath = outDir + "/render_skew_test.png";
+    std::string err;
+    if (!r.saveScreenshot(outPath, &err)) {
+        std::printf("[FAIL] skew: saveScreenshot: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("[ok]   %s\n", outPath.c_str());
+
+    // ---- read the PNG back and assert pixel colors ----
+    int iw = 0;
+    int ih = 0;
+    int ic = 0;
+    unsigned char* img = stbi_load(outPath.c_str(), &iw, &ih, &ic, 4);
+    if (!img || iw < 900 || ih < 620) {
+        std::printf("[FAIL] skew: cannot read back %s (%dx%d)\n", outPath.c_str(), iw, ih);
+        if (img) stbi_image_free(img);
+        return 1;
+    }
+    auto px = [&](int x, int y, int c) { return static_cast<int>(img[(static_cast<size_t>(y) * static_cast<size_t>(iw) + static_cast<size_t>(x)) * 4u + static_cast<size_t>(c)]); };
+    auto checkPx = [&](const char* name, int x, int y, int er, int eg, int eb, int tol) {
+        const int ar = px(x, y, 0);
+        const int ag = px(x, y, 1);
+        const int ab = px(x, y, 2);
+        const bool ok = near(ar, er, tol) && near(ag, eg, tol) && near(ab, eb, tol);
+        std::printf("[%s] skew: %s @(%d,%d) = (%d,%d,%d), expected ~(%d,%d,%d) +-%d\n", ok ? "PASS" : "FAIL", name, x, y,
+            ar, ag, ab, er, eg, eb, tol);
+        if (!ok) ++failures;
+    };
+    const int E = 16; // background
+
+    // A: fillSkewedRect({60,90,220,80}, -15deg), #00C8FF = (0,200,255)
+    checkPx("A solid: outside top-left of the slant (top edge shifted right)", 66, 95, E, E, E, 2);
+    checkPx("A solid: inside near the top", 80, 100, 0, 200, 255, 2);
+    checkPx("A solid: outside bottom-left (bottom edge shifted left)", 48, 165, E, E, E, 2);
+    checkPx("A solid: inside near the bottom-left", 58, 165, 0, 200, 255, 2);
+    checkPx("A solid: outside bottom-right of the slant", 289, 165, E, E, E, 2);
+    checkPx("A solid: inside near the top-right", 285, 95, 0, 200, 255, 2);
+
+    // B: skewBounds({60,210,240,70}, -15deg), #FF7800 = (255,120,0)
+    checkPx("B AABB-anchored: AABB top-left corner is outside the shape", 62, 215, E, E, E, 2);
+    checkPx("B AABB-anchored: inside at top", 100, 215, 255, 120, 0, 2);
+    checkPx("B AABB-anchored: inside at top-right near x=300", 294, 215, 255, 120, 0, 2);
+    checkPx("B AABB-anchored: AABB bottom-right corner is outside the shape", 290, 275, E, E, E, 2);
+    checkPx("B AABB-anchored: inside at bottom-left", 70, 275, 255, 120, 0, 2);
+
+    // C: upright image clipped, AABB {380,90,240,150}; upright quadrants:
+    //    red|green split at x=500, red/blue (green/yellow) split at y=165.
+    checkPx("C image: upright content left-top = red", 450, 110, 255, 0, 0, 2);
+    checkPx("C image: upright content right-top = green (split stays vertical at x=500)", 550, 110, 0, 255, 0, 2);
+    checkPx("C image: upright content left-bottom = blue", 430, 220, 0, 0, 255, 2);
+    checkPx("C image: upright content right-bottom = yellow", 550, 220, 255, 255, 0, 2);
+    checkPx("C image: upright split x<500 near the boundary = red", 495, 130, 255, 0, 0, 2);
+    checkPx("C image: upright split x>500 near the boundary = green", 505, 130, 0, 255, 0, 2);
+    checkPx("C image: upright split x<500 bottom near the boundary = blue", 495, 200, 0, 0, 255, 2);
+    checkPx("C image: upright split x>500 bottom near the boundary = yellow", 505, 200, 255, 255, 0, 2);
+    checkPx("C image: clipped by the slanted top-left edge (outside shape)", 410, 100, E, E, E, 2);
+    checkPx("C image: clipped by the slanted right/bottom edge (outside shape)", 600, 225, E, E, E, 2);
+
+    // D: tint (0.5,1,1) + source right half + Cover, AABB {660,90,200,150};
+    //    green top (0,255,0); yellow bottom * tint = (127..128,255,0); split y=165.
+    checkPx("D tint/source: top = green * (0.5,1,1)", 760, 120, 0, 255, 0, 2);
+    checkPx("D tint/source: bottom = yellow * (0.5,1,1)", 760, 210, 127, 255, 0, 3);
+    checkPx("D tint/source: bottom region above the split is still green", 760, 156, 0, 255, 0, 2);
+
+    // E: alpha 0.5 green over env 16 -> (8, 135..136, 8)
+    checkPx("E alpha: green tint alpha 0.5 over (16,16,16)", 760, 360, 8, 136, 8, 4);
+
+    // I: drawSkewedImage CSS box {60,300,220,70}, red quadrant Stretch.
+    checkPx("I drawSkewedImage: inside = red", 100, 320, 255, 0, 0, 2);
+    checkPx("I drawSkewedImage: outside the slanted top-left edge", 56, 310, E, E, E, 2);
+
+    // F: gradient triangle: alpha 1 at x=380 -> 0 at x=620 (y=530), cyan.
+    //    (420,530): alpha 0.833 -> (3,215,215); (470,530): 0.625 -> (6,165,165);
+    //    (560,500): alpha 0.25 -> (12,76,76).
+    checkPx("F triangle gradient: near the bright end", 420, 530, 3, 215, 215, 6);
+    checkPx("F triangle gradient: middle", 470, 530, 6, 165, 165, 6);
+    checkPx("F triangle gradient: near the transparent end", 560, 500, 12, 76, 76, 8);
+
+    // G: alpha convex quad (white 0.5 over 16 -> 135..136).
+    checkPx("G convex polygon: inside white alpha 0.5", 570, 370, 136, 136, 136, 3);
+    checkPx("G convex polygon: outside the left slanted edge", 485, 370, E, E, E, 2);
+
+    // H: placeholder gradient (dark palette top (61,78,96) -> bottom (37,49,61)),
+    //    clipped to the slanted shape; (100,490) is at v~20.5/110.
+    checkPx("H placeholder: gradient fill inside the slanted shape", 100, 490, 57, 73, 90, 7);
+    checkPx("H placeholder: outside the slanted top-left edge", 70, 478, E, E, E, 3);
+
+    stbi_image_free(img);
+    std::printf("skew self-check: %d failure(s)\n", failures);
+    return failures;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     bool screenshotMode = false;
     bool selfTestMode = false;
+    bool skewDemoMode = false;
     std::string outDir = "build_t3";
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--screenshots") == 0) {
             screenshotMode = true;
         } else if (std::strcmp(argv[i], "--selftest") == 0) {
             selfTestMode = true;
+        } else if (std::strcmp(argv[i], "--skew-demo") == 0) {
+            skewDemoMode = true;
         } else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
             outDir = argv[++i];
         }
@@ -1213,6 +1463,10 @@ int main(int argc, char** argv) {
 
     UiContext ui(r);
     int rc = 0;
+    if (skewDemoMode) {
+        rc += runSkewDemo(r, outDir);
+        std::printf("skew-demo   : %s\n", rc == 0 ? "all passed" : "FAILURES");
+    }
     if (selfTestMode) {
         rc += runSelfTest(r, st, ui);
         std::printf("selftest    : %s\n", rc == 0 ? "all passed" : "FAILURES");
@@ -1224,7 +1478,7 @@ int main(int argc, char** argv) {
         rc += shotFailures;
         std::printf("screenshots : %s\n", shotFailures == 0 ? "all saved" : "FAILED");
     }
-    if (!selfTestMode && !screenshotMode) {
+    if (!selfTestMode && !screenshotMode && !skewDemoMode) {
         rc = runInteractive(r, ui, st);
     }
 

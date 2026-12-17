@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -71,6 +73,12 @@ std::string shortenUtf8(const std::string& text, std::size_t maxCodepoints) {
 bool isDirectory(const fs::path& path) {
     std::error_code ec;
     return fs::is_directory(path, ec) && !ec;
+}
+
+std::string readTextFile(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return {};
+    return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
 }
 
 } // namespace
@@ -227,6 +235,10 @@ bool App::initWindow() {
         }
     }
 
+    // Resolve the select-page CLI state (--song / --difficulty / --sort /
+    // --demo-records) once the library entries are known.
+    applySelectCliOptions();
+
     platform::WindowOptions windowOptions;
     windowOptions.width = cli_.width;
     windowOptions.height = cli_.height;
@@ -267,6 +279,11 @@ bool App::initWindow() {
     pageChangedAt_ = -10.0;
     selectionChangedAt_ = -10.0;
     savedAt_ = -10.0;
+    // Create the Phigros song-select screen after the renderer exists (record
+    // loading + avatar are safe before the first frame either way). Preview
+    // audio is disabled in --screenshot mode; --demo-records is an in-memory
+    // overlay and never writes records.json.
+    initSelectScreen();
     return true;
 }
 
@@ -275,6 +292,13 @@ void App::shutdown() {
         audio_.stop();
         playSession_.reset();
         playChart_.reset();
+    }
+    // The Phigros screen owns preview audio + cover textures: release them
+    // before the renderer/audio teardown (safe when it was never created).
+    if (selectScreen_) {
+        selectScreen_->onLeave();
+        selectScreen_->shutdown();
+        selectScreen_.reset();
     }
     audio_.shutdown();
     textures_.clear();
@@ -323,6 +347,16 @@ void App::rescanLibrary(bool announce) {
         }
     }
     selectedIndex_ = index;
+    // Keep the song-select selection valid across rescans / imports and hand the
+    // refreshed catalog to the Phigros screen (it keeps the selected song when
+    // its id still exists, otherwise selects the first one).
+    if (findEntry(selectSongId_) == nullptr) {
+        selectSongId_ = entries_.empty() ? std::string() : entries_[0].id;
+    }
+    if (selectScreen_) {
+        selectScreen_->setEntries(entries_);
+        syncSelectFromScreen();
+    }
     log("[library] " + std::to_string(entries_.size()) + " entries, " + std::to_string(scanIssues_.size()) +
         " issues, selected=" + (selectedIndex_ >= 0 ? entries_[static_cast<std::size_t>(selectedIndex_)].id : "<none>"));
     for (const auto& issue : scanIssues_) {
@@ -372,12 +406,25 @@ void App::selectEntry(const std::string& id, bool animate) {
     }
 }
 
+Page App::pageFromCli() const {
+    if (cli_.page == "library") return Page::Library;
+    if (cli_.page == "settings") return Page::Settings;
+    if (cli_.page == "about") return Page::About;
+    if (cli_.page == "game") return Page::Play;
+    return Page::SongSelect;  // "select" / "phigros" / default
+}
+
 void App::goToPage(Page page) {
     if (page_ == page) return;
     // Leaving the settings page always persists pending edits.
     if (page_ == Page::Settings && settingsDirty_) saveSettingsNow();
+    if (page_ == Page::SongSelect) leaveSongSelect();
     page_ = page;
     pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
+    if (page == Page::SongSelect) {
+        selectFromPlay_ = false;
+        enterSongSelect(false, clock_);
+    }
 }
 
 Color App::entryAccent(const LibraryEntry& entry) const {
@@ -655,6 +702,10 @@ void App::importPaths(const std::vector<std::string>& paths, bool announce) {
             // no cover: placeholder art is used; nothing else to do
         }
     }
+    if (selectScreen_ && !cli_.song.empty()) {
+        // A --song target may only exist after an --import at startup.
+        if (selectScreen_->selectSongByQuery(cli_.song)) syncSelectFromScreen();
+    }
     if (announce && imported > 1) {
         drawToast("已导入 " + std::to_string(imported) + " 首曲目" + (failed > 0 ? "，" + std::to_string(failed) + " 个失败" : ""),
             failed > 0 ? ui::ToastKind::Warning : ui::ToastKind::Success, 3.0);
@@ -792,7 +843,8 @@ void App::sendPointerInput(int slot, bool down, double xNorm, bool pointer) {
     playSession_->onInput(event);
 }
 
-bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScreenshot) {
+bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScreenshot, PlayReturn returnTo,
+    int difficultyOverride) {
     if (!library_) return false;
     if (entry.chartPath.empty()) {
         drawToast("缺少谱面文件，无法开始游玩", ui::ToastKind::Warning, 3.0);
@@ -829,6 +881,20 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
     if (playTitle_.empty()) playTitle_ = entry.id;
     playCoverPath_ = entry.imagePath;
     playAccent_ = entryAccent(entry);
+    playReturn_ = returnTo;
+    playSelectDifficulty_ = (difficultyOverride >= 0 && difficultyOverride <= 3) ? difficultyOverride : -1;
+    // Which difficulty key receives the result: the select-page difficulty when
+    // launched there, otherwise the chart's own level prefix (IN Lv.11 -> IN);
+    // unknown prefixes fall back to EZ.
+    if (playSelectDifficulty_ >= 0) {
+        playRecordDifficulty_ = playSelectDifficulty_;
+    } else {
+        playRecordDifficulty_ = 0;
+        const std::string level = lowerAscii(playLevel_);
+        if (level.rfind("hd", 0) == 0) playRecordDifficulty_ = 1;
+        else if (level.rfind("in", 0) == 0) playRecordDifficulty_ = 2;
+        else if (level.rfind("at", 0) == 0) playRecordDifficulty_ = 3;
+    }
     playAutoplay_ = forceAutoplay || settings_.autoplay || cli_.autoplay;
     playOffsetSec_ = forScreenshot ? 0.0 : static_cast<double>(settings_.audioOffsetMs) / 1000.0;
     playUsingFallback_ = false;
@@ -891,11 +957,16 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
             break;
         }
     }
+    // If we came from the Phigros song-select page, leave it first (stops its
+    // preview audio and finalises its transition state before the play page).
+    if (page_ == Page::SongSelect) leaveSongSelect();
     page_ = Page::Play;
     pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
     log("[play] start: " + entry.id + " title=" + playTitle_ + " autoplay=" + (playAutoplay_ ? "1" : "0") +
         " contentEnd=" + std::to_string(playContentEnd_) + " audioDuration=" + std::to_string(playAudioDuration_) +
-        " offset=" + std::to_string(playOffsetSec_) + " resultAtRaw=" + std::to_string(playResultAtRaw_));
+        " offset=" + std::to_string(playOffsetSec_) + " resultAtRaw=" + std::to_string(playResultAtRaw_) +
+        " return=" + (playReturn_ == PlayReturn::SongSelect ? "select" : "library") +
+        " difficulty=" + std::to_string(playRecordDifficulty_));
     return true;
 }
 
@@ -975,6 +1046,13 @@ void App::finishPlay() {
         " B=" + std::to_string(finalResult_.bad) + " M=" + std::to_string(finalResult_.miss) +
         " maxCombo=" + std::to_string(finalResult_.maxCombo) + " AP=" + (finalResult_.allPerfect ? "1" : "0") +
         " FC=" + (finalResult_.fullCombo ? "1" : "0") + " cleared=" + (finalResult_.cleared ? "1" : "0"));
+    // Only a real play writes a record: autoplay / demo playthroughs (including
+    // the deterministic --screenshot result state) must never affect records.
+    if (playAutoplay_) {
+        log("[play] autoplay result not recorded (demo mode)");
+    } else {
+        recordPlayResult();
+    }
 }
 
 void App::exitPlay() {
@@ -989,9 +1067,24 @@ void App::exitPlay() {
     playPointerActive_ = false;
     gameKeySent_.fill(false);
     touchActive_.clear();
-    page_ = Page::Library;
-    pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
-    log("[play] exit to library; selected=" + selectedId_);
+    const bool toSelect = (playReturn_ == PlayReturn::SongSelect && !entries_.empty());
+    if (toSelect) {
+        // Return to the Phigros song select: keep the played song / difficulty
+        // selected and let the screen refresh its records (new score / NEW).
+        if (!playEntryId_.empty()) {
+            selectSongId_ = playEntryId_;
+            if (playSelectDifficulty_ >= 0 && playSelectDifficulty_ <= 3) selectDifficulty_ = playSelectDifficulty_;
+        }
+        page_ = Page::SongSelect;
+        pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
+        selectFromPlay_ = true;
+        enterSongSelect(true, clock_);
+        log("[play] exit to song select; song=" + selectSongId_ + " difficulty=" + std::to_string(selectDifficulty_));
+    } else {
+        page_ = Page::Library;
+        pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
+        log("[play] exit to library; selected=" + selectedId_);
+    }
 }
 
 void App::updatePlay(double now, double dt) {
@@ -1098,14 +1191,22 @@ void App::handleEvent(const SDL_Event& event, double now) {
                     } else {
                         escapePressed_ = true;
                     }
+                } else if (page_ == Page::SongSelect) {
+                    // The select page's Back = Fluent library (same as its back
+                    // arrow). Not forwarded as an Escape edge to page widgets.
+                    goToPage(Page::Library);
                 } else {
                     escapePressed_ = true;
                 }
             } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
                 if (page_ == Page::Library) {
                     if (const LibraryEntry* entry = selectedEntry(); entry != nullptr) {
-                        startPlay(*entry, false, false);
+                        startPlay(*entry, false, false, PlayReturn::Library);
                     }
+                } else if (page_ == Page::SongSelect) {
+                    // Forward the Enter edge to the Phigros screen: it plays the
+                    // 2 s curtain transition and emits the Play action itself.
+                    enterPressed_ = true;
                 } else {
                     enterPressed_ = true;
                 }
@@ -1227,10 +1328,11 @@ void App::frame(double now) {
     winW_ = renderer_.logicalWidth();
     winH_ = renderer_.logicalHeight();
 
-    // The play page always uses the dark Fluent palette: its backdrop is the
-    // blurred cover art, so HUD text, pause and result dialogs stay light-on-dark
-    // even when the app theme is light.
-    ui_.beginFrame(uiInput_, page_ == Page::Play ? gameTheme_ : theme_);
+    // The play page and the Phigros song-select page always use the dark Fluent
+    // palette (their backdrops are cover art / black); dialogs and toasts on top
+    // of them stay light-on-dark even when the app theme is light.
+    const bool darkPage = (page_ == Page::Play || page_ == Page::SongSelect);
+    ui_.beginFrame(uiInput_, darkPage ? gameTheme_ : theme_);
     const bool modal = (page_ == Page::Play && overlay_ != Overlay::None);
     ui_.setModalActive(modal);
 
@@ -1254,6 +1356,10 @@ void App::frame(double now) {
 
     if (page_ == Page::Play) {
         drawPlay(now);
+    } else if (page_ == Page::SongSelect) {
+        // Full-window Phigros-style select screen: no Fluent sidebar, no page
+        // transition wrapper (the screen owns its own intro / transitions).
+        drawSongSelect(now);
     } else {
         drawSidebar(now);
         const Rect content{224.0f, 0.0f, std::max(1.0f, winW_ - 224.0f), winH_};
@@ -1296,38 +1402,40 @@ void App::frame(double now) {
 int App::runScreenshot() {
     screenshotMode_ = true;
     startupNoticesDone_ = true;  // CLI imports already ran; never show startup toasts in screenshots
-    int selectedIndex = -1;
-    if (!cli_.chart.empty()) {
-        const std::string needle = lowerAscii(cli_.chart);
-        for (std::size_t i = 0; i < entries_.size(); ++i) {
-            const std::string title = lowerAscii(entries_[i].meta.title);
-            const std::string id = lowerAscii(entries_[i].id);
-            if (title.find(needle) != std::string::npos || id.find(needle) != std::string::npos) {
-                selectedIndex = static_cast<int>(i);
-                break;
-            }
-        }
-        if (selectedIndex < 0) {
-            log("[screenshot] chart not found: " + cli_.chart);
-            return 1;
-        }
-    } else if (!entries_.empty()) {
-        selectedIndex = 0;
-    }
-    if (selectedIndex >= 0) {
-        selectedIndex_ = selectedIndex;
-        selectedId_ = entries_[static_cast<std::size_t>(selectedIndex)].id;
-    }
     selectionChangedAt_ = -10.0;
     pageChangedAt_ = -10.0;
+    const Page target = pageFromCli();
 
-    if (cli_.page == "game") {
+    if (target == Page::Play) {
+        // Game screenshots: pick the chart via --chart (falling back to --song).
+        const std::string needle = lowerAscii(!cli_.chart.empty() ? cli_.chart : cli_.song);
+        int selectedIndex = -1;
+        if (!needle.empty()) {
+            for (std::size_t i = 0; i < entries_.size(); ++i) {
+                const std::string title = lowerAscii(entries_[i].meta.title);
+                const std::string id = lowerAscii(entries_[i].id);
+                if (title.find(needle) != std::string::npos || id.find(needle) != std::string::npos) {
+                    selectedIndex = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (selectedIndex < 0) {
+                log("[screenshot] chart not found: " + needle);
+                return 1;
+            }
+        } else if (!entries_.empty()) {
+            selectedIndex = 0;
+        }
+        if (selectedIndex >= 0) {
+            selectedIndex_ = selectedIndex;
+            selectedId_ = entries_[static_cast<std::size_t>(selectedIndex)].id;
+        }
         if (selectedIndex < 0) {
             log("[screenshot] no chart available for --page game");
             return 1;
         }
         const LibraryEntry& entry = entries_[static_cast<std::size_t>(selectedIndex)];
-        if (!startPlay(entry, true, true)) {
+        if (!startPlay(entry, true, true, PlayReturn::Library)) {
             log("[screenshot] startPlay failed");
             return 1;
         }
@@ -1385,8 +1493,16 @@ int App::runScreenshot() {
                 std::to_string(playSession_->totalJudgements()));
         }
         if (audioLoaded) audio_.pause();
+    } else if (target == Page::SongSelect) {
+        page_ = Page::SongSelect;
+        selectFromPlay_ = false;
+        enterSongSelect(false, clock_);
+        const LibraryEntry* sel = selectedSongEntry();
+        log("[screenshot] select: song=" + (sel != nullptr ? sel->id : std::string("<none>")) + " difficulty=" +
+            std::to_string(selectDifficulty_) + " sort=" + std::to_string(selectSort_) + " demoRecords=" +
+            (selectDemoRecords_ ? "1" : "0"));
     } else {
-        page_ = cli_.page == "settings" ? Page::Settings : (cli_.page == "about" ? Page::About : Page::Library);
+        page_ = target;
     }
 
     ui_.clearToasts();
@@ -1451,22 +1567,25 @@ int App::runAutoplayRun() {
         return 1;
     }
     int index = -1;
-    if (!cli_.chart.empty()) {
-        const std::string needle = lowerAscii(cli_.chart);
-        for (std::size_t i = 0; i < entries_.size(); ++i) {
-            if (lowerAscii(entries_[i].meta.title).find(needle) != std::string::npos ||
-                lowerAscii(entries_[i].id).find(needle) != std::string::npos) {
-                index = static_cast<int>(i);
-                break;
+    {
+        const std::string requested = !cli_.chart.empty() ? cli_.chart : cli_.song;
+        const std::string needle = lowerAscii(requested);
+        if (!needle.empty()) {
+            for (std::size_t i = 0; i < entries_.size(); ++i) {
+                if (lowerAscii(entries_[i].meta.title).find(needle) != std::string::npos ||
+                    lowerAscii(entries_[i].id).find(needle) != std::string::npos) {
+                    index = static_cast<int>(i);
+                    break;
+                }
             }
+            if (index < 0) {
+                log("[autoplay-run] FAILED: chart not found: " + requested);
+                audio_.shutdown();
+                return 1;
+            }
+        } else {
+            index = 0;
         }
-        if (index < 0) {
-            log("[autoplay-run] FAILED: chart not found: " + cli_.chart);
-            audio_.shutdown();
-            return 1;
-        }
-    } else {
-        index = 0;
     }
     const LibraryEntry& entry = entries_[static_cast<std::size_t>(index)];
     if (entry.audioPath.empty()) {
@@ -1544,12 +1663,12 @@ int App::runInteractive() {
 
     // Startup notices and CLI imports are issued from frame() after the first
     // ui_.beginFrame() so their toast timers use the UI clock.
-    if (cli_.page == "settings") goToPage(Page::Settings);
-    else if (cli_.page == "about") goToPage(Page::About);
-    else if (cli_.page == "game") {
+    // Initial page: default = Phigros song select; --page overrides.
+    const Page initial = pageFromCli();
+    if (initial == Page::Play) {
         const LibraryEntry* target = selectedEntry();
-        if (!cli_.chart.empty()) {
-            const std::string needle = lowerAscii(cli_.chart);
+        const std::string needle = lowerAscii(!cli_.chart.empty() ? cli_.chart : cli_.song);
+        if (!needle.empty()) {
             for (const auto& entry : entries_) {
                 if (lowerAscii(entry.meta.title).find(needle) != std::string::npos ||
                     lowerAscii(entry.id).find(needle) != std::string::npos) {
@@ -1558,7 +1677,14 @@ int App::runInteractive() {
                 }
             }
         }
-        if (target != nullptr) startPlay(*target, false, false);
+        if (target != nullptr) startPlay(*target, false, false, PlayReturn::Library);
+    } else if (initial == Page::SongSelect) {
+        page_ = Page::SongSelect;
+        pageChangedAt_ = -10.0;
+        selectFromPlay_ = false;
+        enterSongSelect(false, clock_);
+    } else {
+        goToPage(initial);
     }
 
     while (running_) {
@@ -1578,6 +1704,84 @@ int App::runInteractive() {
         consumeDialogResults();
         if (page_ == Page::Play) updatePlay(now, dt_);
 
+        // --select-flow-test: drive the select -> play -> result -> records ->
+        // return-to-select flow without UI input (the Play action's hotspot click
+        // and 2 s transition are covered by phigros_select_smoke; here we drive
+        // the App-side startPlay / return target / records hooks end to end).
+        if (cli_.selectFlowTest) {
+            if (selectFlowStage_ == 0 && page_ == Page::SongSelect) {
+                if (selectFlowAt_ == 0.0) selectFlowAt_ = now;
+                if (now - selectFlowAt_ >= 0.6 && selectScreen_) {
+                    const phigros::SongItem* song = selectScreen_->selectedSong();
+                    const LibraryEntry* entry = song != nullptr ? findEntry(song->libraryEntryId) : nullptr;
+                    if (entry == nullptr) {
+                        ++selectFlowFailures_;
+                        log("[flow] FAIL: no selected song on the select page");
+                        running_ = false;
+                    } else {
+                        selectFlowSong_ = song->id;
+                        log("[flow] select ready: song=" + song->id + " difficulty=" +
+                            std::to_string(static_cast<int>(selectScreen_->difficulty())) + " previewEnabled=" +
+                            (selectScreen_->previewEnabled() ? "1" : "0") + " previewAudioReady=" +
+                            (selectScreen_->previewAudioReady() ? "1" : "0") + " previewPlaying=" +
+                            (selectScreen_->previewPlaying() ? "1" : "0") + " previewSong=" +
+                            selectScreen_->previewSongId());
+                        if (!selectScreen_->previewPlaying()) {
+                            log("[flow] WARN: preview audio is not playing before start (device/preview unavailable)");
+                        }
+                        selectFlowStage_ = 1;
+                        selectFlowAt_ = now;
+                        startPlay(*entry, false, false, PlayReturn::SongSelect,
+                            static_cast<int>(selectScreen_->difficulty()));
+                    }
+                }
+            } else if (selectFlowStage_ == 1 && overlay_ == Overlay::Result && now - selectFlowAt_ > 0.4) {
+                const bool autoplay = playAutoplay_;
+                const bool previewStopped = selectScreen_ == nullptr || !selectScreen_->previewPlaying();
+                const fs::path recFile = paths_.prefDir / "records.json";
+                const std::string rec = readTextFile(recFile);
+                const bool recHasSong = rec.find("\"" + selectFlowSong_ + "\"") != std::string::npos;
+                log("[flow] result: autoplay=" + std::string(autoplay ? "1" : "0") + " score=" +
+                    std::to_string(finalResult_.score) + " accuracy=" + std::to_string(finalResult_.accuracy) +
+                    " miss=" + std::to_string(finalResult_.miss) + " previewStopped=" +
+                    (previewStopped ? "1" : "0") + " records.json=" + (fs::exists(recFile) ? "present" : "absent") +
+                    " hasSong=" + (recHasSong ? "1" : "0") + " content=[" + rec.substr(0, 220) + "]");
+                if (autoplay && recHasSong) {
+                    ++selectFlowFailures_;
+                    log("[flow] FAIL: autoplay wrote a record");
+                }
+                if (!autoplay && !recHasSong) {
+                    ++selectFlowFailures_;
+                    log("[flow] FAIL: non-autoplay result was not recorded");
+                }
+                if (!previewStopped) {
+                    ++selectFlowFailures_;
+                    log("[flow] FAIL: preview audio still playing during play");
+                }
+                selectFlowStage_ = 2;
+                selectFlowAt_ = now;
+                exitPlay();
+            } else if (selectFlowStage_ == 2 && page_ == Page::SongSelect && now - selectFlowAt_ > 1.2) {
+                const phigros::SongItem* song = selectScreen_ ? selectScreen_->selectedSong() : nullptr;
+                const std::string backSong = song != nullptr ? song->id : std::string("<none>");
+                const int backDiff = selectScreen_ ? static_cast<int>(selectScreen_->difficulty()) : -1;
+                const bool previewBack = selectScreen_ != nullptr && selectScreen_->previewPlaying();
+                log("[flow] back on select: song=" + backSong + " difficulty=" + std::to_string(backDiff) +
+                    " previewEnabled=" + (selectScreen_ && selectScreen_->previewEnabled() ? "1" : "0") +
+                    " previewPlaying=" + (previewBack ? "1" : "0") + " previewSong=" +
+                    (selectScreen_ ? selectScreen_->previewSongId() : std::string()));
+                if (backSong != selectFlowSong_) {
+                    ++selectFlowFailures_;
+                    log("[flow] FAIL: selection was not preserved on return");
+                }
+                if (selectScreen_ && selectScreen_->previewEnabled() && !previewBack) {
+                    log("[flow] WARN: preview audio not playing after returning to select");
+                }
+                selectFlowStage_ = 3;
+                running_ = false;
+            }
+        }
+
         frame(now);
 
         if (settingsDirty_ && now >= settingsSaveAt_) saveSettingsNow();
@@ -1585,6 +1789,11 @@ int App::runInteractive() {
 
     if (settingsDirty_) saveSettingsNow();
     log("[app] interactive loop ended");
+    if (cli_.selectFlowTest) {
+        log(std::string("[flow] ") + (selectFlowFailures_ == 0 ? "PASS" : "FAIL") + " (" +
+            std::to_string(selectFlowFailures_) + " failure(s))");
+        return selectFlowFailures_ == 0 ? 0 : 1;
+    }
     return 0;
 }
 

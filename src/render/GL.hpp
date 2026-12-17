@@ -101,6 +101,8 @@ struct Functions {
     void (RB_GLAPI* UseProgram)(GLuint);
     GLint (RB_GLAPI* GetUniformLocation)(GLuint, const GLchar*);
     void (RB_GLAPI* Uniform1i)(GLint, GLint);
+    void (RB_GLAPI* Uniform3fv)(GLint, GLsizei, const GLfloat*);
+    void (RB_GLAPI* Uniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 
     void (RB_GLAPI* GenVertexArrays)(GLsizei, GLuint*);
     void (RB_GLAPI* BindVertexArray)(GLuint);

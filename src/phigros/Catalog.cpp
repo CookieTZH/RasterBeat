@@ -1,0 +1,431 @@
+#include "phigros/Catalog.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <unordered_set>
+
+namespace rb::phigros {
+namespace {
+
+std::string trimCopy(std::string_view text) {
+    std::size_t begin = 0;
+    std::size_t end = text.size();
+    while (begin < end && std::isspace(static_cast<unsigned char>(text[begin]))) ++begin;
+    while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1]))) --end;
+    return std::string(text.substr(begin, end - begin));
+}
+
+std::string stripBom(std::string text) {
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF) {
+        text.erase(0, 3);
+    }
+    return text;
+}
+
+bool readTextFile(const std::filesystem::path& path, std::string& out) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return false;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    out = stripBom(buffer.str());
+    return true;
+}
+
+// Normalises an info key: lower-case ASCII letters and digits only. Handles
+// "EZRanking", "ez_ranking", "EZ Ranking", "slice-audio-start", "SliceAudioStart".
+std::string normalizeKey(std::string_view key) {
+    std::string out;
+    out.reserve(key.size());
+    for (const unsigned char ch : key) {
+        if (std::isalnum(ch)) {
+            out.push_back(static_cast<char>(std::tolower(ch)));
+        }
+    }
+    return out;
+}
+
+// Accepts "14", "14.0", " 8 ", "Lv.14" (first numeric token wins). Returns
+// false when no finite number can be extracted.
+bool parseNumber(const std::string& value, double& out) {
+    const std::string text = trimCopy(value);
+    if (text.empty()) return false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(text[i]);
+        if (std::isdigit(ch) || (ch == '-' && i + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[i + 1]))) ||
+            (ch == '+' && i + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[i + 1])))) {
+            char* end = nullptr;
+            const double parsed = std::strtod(text.c_str() + i, &end);
+            if (end != text.c_str() + i && std::isfinite(parsed)) {
+                out = parsed;
+                return true;
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+bool splitInfoLine(const std::string& line, std::string& key, std::string& value) {
+    const std::size_t colon = line.find(':');
+    const std::size_t equals = line.find('=');
+    std::size_t split = std::string::npos;
+    if (colon != std::string::npos && equals != std::string::npos) {
+        split = std::min(colon, equals);
+    } else if (colon != std::string::npos) {
+        split = colon;
+    } else if (equals != std::string::npos) {
+        split = equals;
+    }
+    if (split == std::string::npos) return false;
+    key = normalizeKey(std::string_view(line).substr(0, split));
+    value = trimCopy(std::string_view(line).substr(split + 1));
+    if (!value.empty() && value.size() >= 2) {
+        const char first = value.front();
+        const char last = value.back();
+        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+            value = value.substr(1, value.size() - 2);
+        }
+    }
+    return !key.empty();
+}
+
+void parseInfoTextInto(const std::string& text, InfoExtras& extras) {
+    std::istringstream stream(text);
+    std::string rawLine;
+    while (std::getline(stream, rawLine)) {
+        if (!rawLine.empty() && rawLine.back() == '\r') rawLine.pop_back();
+        const std::string line = trimCopy(rawLine);
+        if (line.empty()) continue;
+        if (line.front() == '#' || line.front() == ';' || line.rfind("//", 0) == 0) continue;
+        if (line == "---" || line == "..." || line == "{}" || line == "info:") continue;
+
+        std::string key;
+        std::string value;
+        if (!splitInfoLine(line, key, value) || value.empty()) continue;
+
+        auto numberSlot = [&](std::optional<double>& slot) {
+            double parsed = 0.0;
+            if (!slot.has_value() && parseNumber(value, parsed)) slot = parsed;
+        };
+
+        if (key == "ezranking" || key == "ezrank" || key == "ezconstant" || key == "ezdifficulty") {
+            numberSlot(extras.ranking[static_cast<int>(Difficulty::EZ)]);
+        } else if (key == "hdranking" || key == "hdrank" || key == "hdconstant" || key == "hddifficulty") {
+            numberSlot(extras.ranking[static_cast<int>(Difficulty::HD)]);
+        } else if (key == "inranking" || key == "inrank" || key == "inconstant" || key == "indifficulty") {
+            numberSlot(extras.ranking[static_cast<int>(Difficulty::IN)]);
+        } else if (key == "atranking" || key == "atrank" || key == "atconstant" || key == "atdifficulty") {
+            numberSlot(extras.ranking[static_cast<int>(Difficulty::AT)]);
+        } else if (key == "sliceaudiostart" || key == "sliceaudio" || key == "previewstart" ||
+                   key == "previewaudiostart" || key == "previewaudio") {
+            if (!extras.sliceAudioStart.has_value()) {
+                double parsed = 0.0;
+                if (parseNumber(value, parsed)) extras.sliceAudioStart = std::max(0.0, parsed);
+            }
+        } else if (key == "illustrator" || key == "illustrationartist" || key == "illustrationdesigner" ||
+                   key == "illustrationby" || key == "coverartist" || key == "coverillustrator") {
+            if (extras.illustrator.empty()) extras.illustrator = value;
+        } else if (key == "artist" || key == "composer" || key == "musician" || key == "musicartist" ||
+                   key == "musicby") {
+            if (extras.artist.empty()) extras.artist = value;
+        } else if (key == "charter" || key == "chartauthor" || key == "chartdesigner" || key == "mapper" ||
+                   key == "designer") {
+            if (extras.charter.empty()) extras.charter = value;
+        } else if (key == "level" || key == "difficulty" || key == "difficultyvalue") {
+            // "IN  Lv.12" / "IN Lv.15.4" / "12": first numeric token is the base
+            // difficulty used by the derived EZ/HD/IN/AT fallbacks.
+            if (!extras.level.has_value()) {
+                double parsed = 0.0;
+                if (parseNumber(value, parsed)) extras.level = std::max(0.0, parsed);
+            }
+        } else if (key == "name" || key == "title" || key == "songname" || key == "songtitle") {
+            if (extras.title.empty()) extras.title = value;
+        }
+    }
+}
+
+} // namespace
+
+const char* difficultyLabel(Difficulty difficulty) noexcept {
+    switch (difficulty) {
+        case Difficulty::EZ: return "EZ";
+        case Difficulty::HD: return "HD";
+        case Difficulty::IN: return "IN";
+        case Difficulty::AT: return "AT";
+    }
+    return "EZ";
+}
+
+int difficultyIndex(Difficulty difficulty) noexcept {
+    return static_cast<int>(difficulty);
+}
+
+Difficulty difficultyFromIndex(int index) noexcept {
+    switch (index) {
+        case 0: return Difficulty::EZ;
+        case 1: return Difficulty::HD;
+        case 2: return Difficulty::IN;
+        case 3: return Difficulty::AT;
+        default: return Difficulty::EZ;
+    }
+}
+
+bool difficultyFromString(std::string_view text, Difficulty& out) noexcept {
+    const std::string lower = toLowerAscii(trimCopy(text));
+    if (lower == "ez" || lower == "easy" || lower == "0") {
+        out = Difficulty::EZ;
+        return true;
+    }
+    if (lower == "hd" || lower == "hard" || lower == "1") {
+        out = Difficulty::HD;
+        return true;
+    }
+    if (lower == "in" || lower == "insane" || lower == "2") {
+        out = Difficulty::IN;
+        return true;
+    }
+    if (lower == "at" || lower == "another" || lower == "3") {
+        out = Difficulty::AT;
+        return true;
+    }
+    return false;
+}
+
+const char* sortModeLabel(SortMode mode) noexcept {
+    switch (mode) {
+        case SortMode::Default: return "默认";
+        case SortMode::Difficulty: return "难度";
+        case SortMode::Name: return "名称";
+    }
+    return "默认";
+}
+
+bool sortModeFromString(std::string_view text, SortMode& out) noexcept {
+    const std::string lower = toLowerAscii(trimCopy(text));
+    if (lower == "default" || lower == "0" || lower == "默认") {
+        out = SortMode::Default;
+        return true;
+    }
+    if (lower == "difficulty" || lower == "1" || lower == "难度") {
+        out = SortMode::Difficulty;
+        return true;
+    }
+    if (lower == "name" || lower == "2" || lower == "名称") {
+        out = SortMode::Name;
+        return true;
+    }
+    return false;
+}
+
+SortMode nextSortMode(SortMode mode) noexcept {
+    switch (mode) {
+        case SortMode::Default: return SortMode::Difficulty;
+        case SortMode::Difficulty: return SortMode::Name;
+        case SortMode::Name: return SortMode::Default;
+    }
+    return SortMode::Default;
+}
+
+std::string toLowerAscii(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const unsigned char ch : text) {
+        out.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return out;
+}
+
+int SongItem::displayRanking(Difficulty difficulty) const noexcept {
+    const int index = difficultyIndex(difficulty);
+    if (index < 0 || index >= kDifficultyCount) return 0;
+    const double value = ranking[static_cast<std::size_t>(index)];
+    if (!std::isfinite(value) || value <= 0.0) return 0;
+    return static_cast<int>(std::floor(value + 1e-6));
+}
+
+InfoExtras readInfoExtras(const std::filesystem::path& directory) {
+    InfoExtras extras;
+    if (directory.empty()) return extras;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(directory, ec)) return extras;
+
+    std::string text;
+    // info.txt is the documented primary descriptor; info.yml / info.yaml are
+    // accepted as fallbacks (community packages use them). Later files only fill
+    // keys that are still missing.
+    for (const char* name : {"info.txt", "info.yml", "info.yaml"}) {
+        if (readTextFile(directory / name, text)) parseInfoTextInto(text, extras);
+    }
+    return extras;
+}
+
+std::string Catalog::songIdForEntry(const std::string& entryId) {
+    std::string id = entryId;
+    for (const char* prefix : {"bundled:", "user:"}) {
+        const std::string p(prefix);
+        if (id.rfind(p, 0) == 0) {
+            id = id.substr(p.size());
+            break;
+        }
+    }
+    // "/" would make the id awkward in JSON keys; keep it readable with '-'.
+    std::replace(id.begin(), id.end(), '/', '-');
+    return id;
+}
+
+void Catalog::setEntries(const std::vector<LibraryEntry>& entries) {
+    entries_ = entries;
+    songs_.clear();
+    songs_.reserve(entries_.size());
+    std::unordered_set<std::string> usedIds;
+
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        const LibraryEntry& entry = entries_[i];
+        InfoExtras extras = readInfoExtras(entry.directory);
+
+        SongItem item;
+        item.id = songIdForEntry(entry.id);
+        if (item.id.empty()) item.id = entry.id;
+        if (item.id.empty()) item.id = "song-" + std::to_string(i + 1);
+        if (usedIds.count(item.id) != 0) {
+            // A user import can share the folder name of a bundled song; fall
+            // back to the full library id (always unique), then a numeric suffix.
+            const std::string full = entry.id.empty() ? item.id : entry.id;
+            if (usedIds.count(full) == 0) {
+                item.id = full;
+            } else {
+                int suffix = 2;
+                std::string candidate;
+                do {
+                    candidate = full + "#" + std::to_string(suffix++);
+                } while (usedIds.count(candidate) != 0);
+                item.id = candidate;
+            }
+        }
+        usedIds.insert(item.id);
+
+        item.title = !entry.meta.title.empty() ? entry.meta.title : extras.title;
+        if (item.title.empty()) item.title = entry.directory.filename().string();
+        item.artist = !entry.meta.artist.empty() ? entry.meta.artist : extras.artist;
+        if (item.artist.empty()) item.artist = extras.artist;
+        item.illustrator = !extras.illustrator.empty() ? extras.illustrator : entry.meta.illustrator;
+        if (item.illustrator.empty()) item.illustrator = entry.meta.illustrator;
+        item.charter = !extras.charter.empty() ? extras.charter : entry.meta.charter;
+        if (item.charter.empty()) item.charter = entry.meta.charter;
+
+        item.coverPath = entry.imagePath;
+        item.audioPath = entry.audioPath;
+        item.chartPath = entry.chartPath;
+        item.libraryEntryId = entry.id;
+        item.libraryIndex = static_cast<int>(i);
+
+        // Difficulty constants: extended info keys first, derived fallback second.
+        // Base for the fallback: meta.difficulty (chart META / info Level), then
+        // the raw "Level" number from info.txt, then 1.
+        double base = entry.meta.hasDifficulty ? entry.meta.difficulty : extras.level.value_or(1.0);
+        if (!std::isfinite(base) || base <= 0.0) base = 1.0;
+        const double fallback[kDifficultyCount] = {
+            std::max(1.0, base - 4.0),
+            std::max(2.0, base - 2.0),
+            base,
+            base + 1.0,
+        };
+        for (int d = 0; d < kDifficultyCount; ++d) {
+            const auto& explicitValue = extras.ranking[d];
+            if (explicitValue.has_value() && std::isfinite(*explicitValue) && *explicitValue >= 0.0) {
+                item.ranking[static_cast<std::size_t>(d)] = *explicitValue;
+            } else {
+                item.ranking[static_cast<std::size_t>(d)] = fallback[d];
+            }
+        }
+        item.sliceAudioStart = extras.sliceAudioStart.has_value() ? *extras.sliceAudioStart : 0.0;
+        if (!std::isfinite(item.sliceAudioStart) || item.sliceAudioStart < 0.0) item.sliceAudioStart = 0.0;
+
+        std::error_code ec;
+        item.playable = entry.valid && !item.chartPath.empty() && std::filesystem::is_regular_file(item.chartPath, ec);
+        songs_.push_back(std::move(item));
+    }
+}
+
+const SongItem* Catalog::at(int index) const noexcept {
+    if (index < 0 || index >= static_cast<int>(songs_.size())) return nullptr;
+    return &songs_[static_cast<std::size_t>(index)];
+}
+
+int Catalog::indexOfSong(std::string_view songId) const noexcept {
+    for (std::size_t i = 0; i < songs_.size(); ++i) {
+        if (songs_[i].id == songId) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int Catalog::findByQuery(std::string_view query) const noexcept {
+    const std::string q = toLowerAscii(trimCopy(query));
+    if (q.empty()) return -1;
+
+    // 1) exact title / id / library id
+    for (std::size_t i = 0; i < songs_.size(); ++i) {
+        const SongItem& song = songs_[i];
+        if (toLowerAscii(song.title) == q || toLowerAscii(song.id) == q ||
+            toLowerAscii(song.libraryEntryId) == q) {
+            return static_cast<int>(i);
+        }
+    }
+    // 2) prefix of title / id / library id
+    for (std::size_t i = 0; i < songs_.size(); ++i) {
+        const SongItem& song = songs_[i];
+        const std::string title = toLowerAscii(song.title);
+        const std::string id = toLowerAscii(song.id);
+        if (title.rfind(q, 0) == 0 || id.rfind(q, 0) == 0) return static_cast<int>(i);
+    }
+    // 3) substring of title / id / artist / library id
+    for (std::size_t i = 0; i < songs_.size(); ++i) {
+        const SongItem& song = songs_[i];
+        if (toLowerAscii(song.title).find(q) != std::string::npos ||
+            toLowerAscii(song.id).find(q) != std::string::npos ||
+            toLowerAscii(song.artist).find(q) != std::string::npos ||
+            toLowerAscii(song.libraryEntryId).find(q) != std::string::npos) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+std::vector<int> Catalog::order(SortMode mode, Difficulty currentDifficulty) const {
+    std::vector<int> indices(songs_.size());
+    for (std::size_t i = 0; i < indices.size(); ++i) indices[i] = static_cast<int>(i);
+    if (songs_.size() < 2) return indices;
+
+    // Default: strictly the LibraryEntry order. community-* packages sort before
+    // the bundled originals by id, so "人是猫" (community-01-renshimao) is first
+    // when present; no name pinning is applied.
+    if (mode == SortMode::Default) return indices;
+
+
+    const int difficulty = difficultyIndex(currentDifficulty);
+    if (mode == SortMode::Difficulty) {
+        std::stable_sort(indices.begin(), indices.end(), [&](int a, int b) {
+            const double ra = songs_[static_cast<std::size_t>(a)].ranking[static_cast<std::size_t>(difficulty)];
+            const double rb = songs_[static_cast<std::size_t>(b)].ranking[static_cast<std::size_t>(difficulty)];
+            if (ra != rb) return ra > rb;
+            return a < b;
+        });
+    } else {
+        std::stable_sort(indices.begin(), indices.end(), [&](int a, int b) {
+            const std::string& ta = songs_[static_cast<std::size_t>(a)].title;
+            const std::string& tb = songs_[static_cast<std::size_t>(b)].title;
+            if (ta != tb) return ta < tb;
+            return a < b;
+        });
+    }
+    return indices;
+}
+
+} // namespace rb::phigros

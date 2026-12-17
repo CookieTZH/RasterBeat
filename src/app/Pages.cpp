@@ -114,6 +114,7 @@ void App::drawSidebar(double now) {
         const char* label;
     };
     const NavEntry navs[] = {
+        {Page::SongSelect, "nav.select", Icon::MusicNote, "选歌"},
         {Page::Library, "nav.library", Icon::Library, "谱面库"},
         {Page::Settings, "nav.settings", Icon::Settings, "设置"},
         {Page::About, "nav.about", Icon::Info, "关于"},

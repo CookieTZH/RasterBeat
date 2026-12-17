@@ -198,12 +198,28 @@ double probeMp3(const fs::path& path, std::uint64_t fileSize) {
     std::vector<unsigned char> buf;
     if (!readRange(path, 0, 131072, buf) || buf.size() < 4) return 0.0;
     std::size_t pos = 0;
+    std::uint64_t fileBase = 0; // file offset that buf[0] corresponds to
     if (buf.size() >= 10 && std::memcmp(buf.data(), "ID3", 3) == 0) {
         const std::size_t tagSize = (static_cast<std::size_t>(buf[6] & 0x7F) << 21) |
                                     (static_cast<std::size_t>(buf[7] & 0x7F) << 14) |
                                     (static_cast<std::size_t>(buf[8] & 0x7F) << 7) |
                                     static_cast<std::size_t>(buf[9] & 0x7F);
-        pos = 10 + tagSize;
+        // ID3v2.4 may append a 10-byte footer (header flag 0x10); the size field
+        // itself covers only the tag body. Use 64-bit math so a corrupt tag
+        // cannot overflow, and bail out when the tag does not fit in the file.
+        const bool hasFooter = buf[3] == 4 && (buf[5] & 0x10) != 0;
+        const std::uint64_t tagEnd = 10ull + static_cast<std::uint64_t>(tagSize) + (hasFooter ? 10ull : 0ull);
+        if (tagEnd >= fileSize) return 0.0;
+        if (tagEnd + 4ull > buf.size()) {
+            // Embedded cover art can push the first audio frame past the initial
+            // read window: re-read starting at the first frame and remember the
+            // base offset, so frame scanning and byte-rate fallback stay correct.
+            if (!readRange(path, tagEnd, 131072, buf) || buf.size() < 4) return 0.0;
+            fileBase = tagEnd;
+            pos = 0;
+        } else {
+            pos = static_cast<std::size_t>(tagEnd);
+        }
     }
     static const int kBitrates[2][16] = {
         {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0},
@@ -236,7 +252,8 @@ double probeMp3(const fs::path& path, std::uint64_t fileSize) {
                             if (frames > 0) return static_cast<double>(frames) * samplesPerFrame / sampleRate;
                         }
                     }
-                    const std::uint64_t audioBytes = fileSize > pos ? fileSize - pos : 0;
+                    const std::uint64_t audioStart = fileBase + static_cast<std::uint64_t>(pos);
+                    const std::uint64_t audioBytes = fileSize > audioStart ? fileSize - audioStart : 0;
                     return static_cast<double>(audioBytes) * 8.0 / static_cast<double>(bitrate);
                 }
             }

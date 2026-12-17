@@ -30,5 +30,10 @@ CMakeUserPresets.json
 # <prefs>/respacks or assets/presets locally.
 /assets/presets/
 
+# Community demo charts (Phira community works) are kept local / in the USB
+# backup only, like the community resource packs; they are not redistributed
+# through the public git repository.
+/assets/charts/community-*/
+
 # Manifest written into a USB backup copy by scripts/backup-usb.ps1.
 /backup-manifest.txt

@@ -1,8 +1,13 @@
 Name: Signal Horizon
 Composer: RasterBeat Synth Lab
-Illustrator: RasterBeat Synth Lab
+Illustrator: RasterBeat Visual Lab
 Charter: RasterBeat
 Level: IN Lv.14
 Audio: audio.ogg
 Image: cover.png
 Chart: chart.json
+EZRanking: 7
+HDRanking: 10
+INRanking: 14
+ATRanking: 15
+SliceAudioStart: 8.0

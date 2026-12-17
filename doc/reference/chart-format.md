@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0-dev.2 ｜ 更新 2026-12-17 ｜ 状态 稳定
 >
 > 对应代码 `src/chart/Chart.cpp`、`src/chart/Library.cpp`
 
@@ -172,6 +172,21 @@ RasterBeat 把不同来源的谱面统一成 `Chart` 模型：判定线、曲线
 
 **`.pez` / `.zip` 安全限制：** 单文件默认上限 256 MiB，总解压默认上限 1 GiB，条目上限 4096；拒绝绝对路径、盘符、`..` 路径穿越、空名与控制字符；校验 CRC。导入先写入 `.importing-*` 临时目录，验证成功后改名为唯一目录；失败自动清理，不覆盖已有谱面，不污染曲库。
 
+### 选歌页扩展元数据
+
+Phigros 风格选歌页（`src/phigros/Catalog.*`）在 `info.txt` / `info.yml` 中额外识别以下键；普通曲库/游玩不需要它们，缺失时自动回退。
+
+| 键 | 作用 | 缺省 / 回退 |
+| :--- | :--- | :--- |
+| `EZRanking` / `HDRanking` / `INRanking` / `ATRanking` | 四难度定数（可带小数；显示取整） | 按 `Level` 的 `IN Lv.N` 推导：EZ=max(1,N−4)、HD=max(2,N−2)、IN=N、AT=min(16,N+1) |
+| `SliceAudioStart` | 15 秒预览起点（秒） | 0.0；越界/过短时由预览窗口钳制 |
+| `Illustrator` | 曲绘署名第一行（画师） | 缺失则不显示该行；`Composer`/`Artist` 为第二行 |
+| `Artist` / `Composer` / `Charter` / `Level` / `Name` | 曲师/谱师/等级/曲名 | 与曲库元数据共用 |
+
+选歌模块按 `LibraryEntry` 生成曲目；`SongItem.id` 为 LibraryEntry id 去掉 `bundled:` / `user:` 前缀。`info.txt` 与 `info.yml` 同时存在时以 `info.txt` 后写/`info.yml` 补充的容错规则合并（键名大小写、空格、`_`/`-` 不敏感）。实际 6 首社区演示曲的字段与回退值见各自 `info.txt` / `SOURCE.md`。
+
+**MP3 时长探测：** 带大 ID3v2 标签（内嵌封面等）的 MP3 会先跳过标签再探测首帧；`city-of-ashes`、`babaroque` 等因此得到真实时长并标记 `audioDurationKnown=1`，不会回退为 `contentEnd`。若首帧仍超出探测窗口，则回退为 `contentEnd` 并标记未知。
+
 ---
 
 ## 当前边界
@@ -179,7 +194,7 @@ RasterBeat 把不同来源的谱面统一成 `Chart` 模型：判定线、曲线
 | 情况 | 当前行为 |
 | :--- | :--- |
 | Kipphi KPA | 识别后返回“不支持”错误，不尝试解析 |
-| PEC `.pec` | 不支持；`info` 中的 `.pec` 提示也会被忽略 |
+| PEC `.pec` | 不支持；`info` 中的 `.pec` 提示也会被忽略。Phira 社区中 `#6156 为了你唱下去`、`#12599 Hemisphere`、`#373 Apollo` 的谱面包实测为 PEC 文本格式，因此未收录为演示曲 |
 | RPE 多层事件 | 每轨只取第一个非空层，不累加 |
 | RPE `visibleTime`、`yOffset` 绘制 | 未建模 / 仅读入 |
 | RPE easing 102 | 未知缓动回退线性 |
@@ -194,10 +209,12 @@ RasterBeat 把不同来源的谱面统一成 `Chart` 模型：判定线、曲线
 | 日期 | 版本 | 修改内容 | 作者 |
 | :--- | :--- | :--- | :--- |
 | 2026-12-16 | v0.1.0-dev | 首版；记录官方 v1/v3、RPE/PEZ、曲库与边界 | lead |
+| 2026-12-17 | v0.1.0-dev.2 | 增选歌扩展元数据、MP3 ID3 探测、Phira 社区演示曲实测格式与 PEC 未收录说明 | lead |
 
 ## 相关文档
 
 - [主指引](../guide.md)：构建、导入与游玩
+- [选歌界面指引](../guides/song-select-guide.md)：四难度定数、预览与成绩
 - [架构概览](../dev/architecture.md)：谱面模型如何进入判定与渲染
 - [资源包指南](../guides/resource-pack-guide.md)：社区贴图与打击音
 - [素材来源与许可](../../assets/NOTICE-来源与许可.md)：谱面与素材版权说明

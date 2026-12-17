@@ -109,6 +109,10 @@ constexpr float kModeShadow = 2.0f;
 constexpr float kModeImage = 3.0f;
 constexpr float kModeGlyph = 4.0f;
 constexpr float kModeRing = 5.0f;
+constexpr float kModeSkewFill = 6.0f;
+constexpr float kModeSkewImage = 7.0f;
+constexpr float kModePoly = 8.0f;
+constexpr int kMaxPolyEdges = 24;
 constexpr float kFullSweep = 6.2831853f;
 
 const char* kVertexShader = R"GLSL(#version 330 core
@@ -151,6 +155,12 @@ in vec2 vHalf;
 in vec2 vArc;
 
 uniform sampler2D uTex;
+// Convex-polygon mode: up to 24 inward half-planes f(p) = x*p.x + y*p.y + z >= 0
+// (normalised so |(x,y)| = 1, in pre-transform logical units), and the linear
+// gradient endpoints uGrad.xy -> uGrad.zw.
+uniform vec3 uEdges[24];
+uniform int uEdgeCount;
+uniform vec4 uGrad;
 
 out vec4 fragColor;
 
@@ -171,7 +181,45 @@ void main() {
     int mode = int(vParams.x + 0.5);
     vec4 result = vec4(0.0);
 
-    if (mode == 3 || mode == 4) {
+    if (mode == 6 || mode == 7) {
+        // Sheared-rectangle mask. vLocal carries the parallelogram's own (u, v)
+        // frame: u in [0, w] across the edge (un-sheared x), v in [0, h] down.
+        // Each edge gets its own 1-pixel coverage ramp; the product is the
+        // anti-aliased coverage of the slanted shape.
+        float u = vLocal.x;
+        float v = vLocal.y;
+        float gu = max(length(vec2(dFdx(u), dFdy(u))), 1e-5);
+        float gv = max(length(vec2(dFdx(v), dFdy(v))), 1e-5);
+        float a = clamp(0.5 + u / gu, 0.0, 1.0) * clamp(0.5 + (vHalf.x - u) / gu, 0.0, 1.0)
+                * clamp(0.5 + v / gv, 0.0, 1.0) * clamp(0.5 + (vHalf.y - v) / gv, 0.0, 1.0);
+        if (mode == 7) {
+            // Upright image (vUV is the un-sheared content mapping) masked by the
+            // slanted shape: content stays upright, only the crop is skewed.
+            vec4 t = texture(uTex, vUV);
+            result = vec4(t.rgb * vColor.rgb, t.a * vColor.a * a);
+        } else {
+            // Solid / vertical-gradient fill in the sheared frame.
+            float g = clamp(v / max(vHalf.y, 1e-4), 0.0, 1.0);
+            vec3 rgb = mix(vColor.rgb, vColor2.rgb, g);
+            float ga = mix(vColor.a, vColor2.a, g);
+            result = vec4(rgb, ga * a);
+        }
+    } else if (mode == 8) {
+        // Convex polygon: product of per-edge half-plane coverages. Edge functions
+        // are signed distances in pre-transform logical units; fwidth() converts
+        // the ramp to one screen pixel, so it stays correct under pushTransform.
+        vec2 p = vUV;
+        float a = 1.0;
+        for (int i = 0; i < uEdgeCount; ++i) {
+            vec3 e = uEdges[i];
+            float f = e.x * p.x + e.y * p.y + e.z;
+            a *= clamp(0.5 + f / max(fwidth(f), 1e-5), 0.0, 1.0);
+        }
+        vec2 gd = uGrad.zw - uGrad.xy;
+        float gt = clamp(dot(p - uGrad.xy, gd) / max(dot(gd, gd), 1e-6), 0.0, 1.0);
+        vec4 base = mix(vColor, vColor2, gt);
+        result = vec4(base.rgb, base.a * a);
+    } else if (mode == 3 || mode == 4) {
         vec4 t = texture(uTex, vUV);
         vec3 rgb = t.rgb * vColor.rgb;
         float a = t.a * vColor.a;
@@ -344,6 +392,9 @@ struct Renderer::Impl {
     GLuint vao = 0;
     GLuint vbo = 0;
     GLint uTex = -1;
+    GLint uEdges = -1;
+    GLint uEdgeCount = -1;
+    GLint uGrad = -1;
 
     // ---- sizes ----
     float logicalW = 1280.0f;
@@ -1382,6 +1433,199 @@ struct Renderer::Impl {
             emitRing(dst.center(), iconSize * 0.28f, iconSize * 0.10f, ink, 0.0f, kFullSweep);
         }
     }
+
+    // ------------------------------------------------------- skewed primitives
+    // Filled parallelogram, anti-aliased via the sheared-rectangle mask in the
+    // shader. Vertices are the four sheared corners expanded by one logical pixel
+    // in the parallelogram's own (u, v) frame; vLocal = (u, v), vHalf = (w, h).
+    void fillParallelogramImpl(const Parallelogram& shape, Color top, Color bottom) {
+        if (shape.w <= 0.0f || shape.h <= 0.0f) return;
+        if (top.a <= 0.0f && bottom.a <= 0.0f) return;
+        if (opacity <= 0.0f || pixelW <= 0 || pixelH <= 0) return;
+        const float pad = kAaPad;
+        const float us[4] = {-pad, shape.w + pad, shape.w + pad, -pad};
+        const float vs[4] = {-pad, -pad, shape.h + pad, shape.h + pad};
+        float px[4];
+        float py[4];
+        for (int i = 0; i < 4; ++i) {
+            px[i] = shape.x + us[i] + shape.bottomShift * (vs[i] / shape.h);
+            py[i] = shape.y + vs[i];
+        }
+        const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (const auto& tri : tris) {
+            for (const int i : tri) {
+                put(us[i], vs[i], px[i], py[i], 0.0f, 0.0f, top, bottom, kModeSkewFill, 0.0f, 0.0f, 0.0f, shape.w,
+                    shape.h);
+            }
+        }
+    }
+
+    // Upright image clipped to a parallelogram. The emitted quad is upright in the
+    // content rect (UV mapping is never sheared); vLocal carries the sheared-frame
+    // (u, v) of each vertex relative to the shape, so the shader can mask the
+    // slanted shape with anti-aliased edges.
+    void drawParallelogramImageImpl(GLuint texId, int texW, int texH, const Parallelogram& shape,
+        const SkewImageOptions& o) {
+        if (texId == 0 || texW <= 0 || texH <= 0 || shape.w <= 0.0f || shape.h <= 0.0f) return;
+        if (o.tint.a <= 0.0f || opacity <= 0.0f || pixelW <= 0 || pixelH <= 0) return;
+        const Rect content = (o.content.w > 0.0f && o.content.h > 0.0f) ? o.content : shape.bounds();
+        if (content.w <= 0.0f || content.h <= 0.0f) return;
+
+        float sx = 0.0f;
+        float sy = 0.0f;
+        float sw = 1.0f;
+        float sh = 1.0f;
+        if (o.source.w > 0.0f && o.source.h > 0.0f) {
+            sx = o.source.x;
+            sy = o.source.y;
+            sw = o.source.w;
+            sh = o.source.h;
+        }
+        const float srcAspect = (sw * static_cast<float>(texW)) / (sh * static_cast<float>(texH));
+        const float dstAspect = content.w / content.h;
+        Rect q = content;
+        float u0 = sx;
+        float v0 = sy;
+        float u1 = sx + sw;
+        float v1 = sy + sh;
+        if (o.fit == ImageFit::Cover) {
+            if (srcAspect > dstAspect) {
+                const float f = dstAspect / srcAspect;
+                const float cut = (sw - sw * f) * 0.5f;
+                u0 = sx + cut;
+                u1 = sx + sw - cut;
+            } else {
+                const float f = srcAspect / dstAspect;
+                const float cut = (sh - sh * f) * 0.5f;
+                v0 = sy + cut;
+                v1 = sy + sh - cut;
+            }
+        } else if (o.fit == ImageFit::Contain) {
+            if (srcAspect > dstAspect) {
+                const float nh = content.w / srcAspect;
+                q = {content.x, content.y + (content.h - nh) * 0.5f, content.w, nh};
+            } else {
+                const float nw = content.h * srcAspect;
+                q = {content.x + (content.w - nw) * 0.5f, content.y, nw, content.h};
+            }
+        }
+
+        const float hx = q.w * 0.5f;
+        const float hy = q.h * 0.5f;
+        const float ex = hx + kAaPad;
+        const float ey = hy + kAaPad;
+        const Vec2 c = q.center();
+        const float offx[4] = {-ex, ex, ex, -ex};
+        const float offy[4] = {-ey, -ey, ey, ey};
+        float px[4];
+        float py[4];
+        float us[4];
+        float vs[4];
+        float mu[4];
+        float mv[4];
+        for (int i = 0; i < 4; ++i) {
+            px[i] = c.x + offx[i];
+            py[i] = c.y + offy[i];
+            us[i] = u0 + (offx[i] + hx) / (2.0f * hx) * (u1 - u0);
+            vs[i] = v0 + (offy[i] + hy) / (2.0f * hy) * (v1 - v0);
+            // Sheared-frame coordinates relative to the shape's top-left.
+            const float ly = py[i] - shape.y;
+            const float lx = px[i] - shape.x;
+            mv[i] = ly;
+            mu[i] = lx - shape.bottomShift * (ly / shape.h);
+        }
+        bindTexture(texId);
+        const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (const auto& tri : tris) {
+            for (const int i : tri) {
+                put(mu[i], mv[i], px[i], py[i], us[i], vs[i], o.tint, o.tint, kModeSkewImage, 0.0f, 0.0f, 0.0f,
+                    shape.w, shape.h);
+            }
+        }
+    }
+
+    void drawSkewPlaceholderImpl(const Parallelogram& shape, bool light) {
+        const Color top = light ? Color::hex(0xE7EDF4) : Color::hex(0x3D4E60);
+        const Color bottom = light ? Color::hex(0xCBD7E4) : Color::hex(0x25313D);
+        fillParallelogramImpl(shape, top, bottom);
+    }
+
+    // Convex polygon fill: emits one axis-aligned quad (pre-transform logical
+    // coords) covering the polygon bbox plus an AA margin, and uploads the inward
+    // half-plane equations + gradient endpoints as uniforms. The shader computes
+    // the per-edge coverage product; vUV carries the pre-transform position.
+    void fillPolygonImpl(std::span<const Vec2> pts, Color c1, Color c2, Vec2 gradFrom, Vec2 gradTo) {
+        const int n = static_cast<int>(pts.size());
+        if (n < 3 || n > kMaxPolyEdges) return;
+        if (opacity <= 0.0f || pixelW <= 0 || pixelH <= 0) return;
+        if (c1.a <= 0.0f && c2.a <= 0.0f) return;
+        if (!gl::fn.Uniform3fv || !gl::fn.Uniform4f || uEdges < 0 || uEdgeCount < 0 || uGrad < 0) return;
+
+        float cx = 0.0f;
+        float cy = 0.0f;
+        float minx = pts[0].x;
+        float miny = pts[0].y;
+        float maxx = pts[0].x;
+        float maxy = pts[0].y;
+        for (const Vec2& p : pts) {
+            cx += p.x;
+            cy += p.y;
+            minx = std::min(minx, p.x);
+            miny = std::min(miny, p.y);
+            maxx = std::max(maxx, p.x);
+            maxy = std::max(maxy, p.y);
+        }
+        cx /= static_cast<float>(n);
+        cy /= static_cast<float>(n);
+
+        std::array<float, kMaxPolyEdges * 3> edges{};
+        int ec = 0;
+        for (int i = 0; i < n; ++i) {
+            const Vec2 a = pts[static_cast<size_t>(i)];
+            const Vec2 b = pts[static_cast<size_t>((i + 1) % n)];
+            const float dx = b.x - a.x;
+            const float dy = b.y - a.y;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1e-5f) continue;
+            float nx = -dy / len;
+            float ny = dx / len;
+            // Make the half-plane face the polygon centroid (inside = f >= 0).
+            if (nx * (cx - a.x) + ny * (cy - a.y) < 0.0f) {
+                nx = -nx;
+                ny = -ny;
+            }
+            edges[static_cast<size_t>(ec) * 3u + 0u] = nx;
+            edges[static_cast<size_t>(ec) * 3u + 1u] = ny;
+            edges[static_cast<size_t>(ec) * 3u + 2u] = -(nx * a.x + ny * a.y);
+            ++ec;
+        }
+        if (ec < 3) return;
+
+        // AA margin: cover pixels whose centres sit up to ~1.5 physical pixels
+        // outside the polygon (the quad is in pre-transform logical units).
+        const float prePerPx = 1.0f / std::max(0.05f, xfStack.back().scale * contentScale);
+        const float pad = 2.0f * prePerPx + 0.5f;
+        const float x0 = minx - pad;
+        const float y0 = miny - pad;
+        const float x1 = maxx + pad;
+        const float y1 = maxy + pad;
+
+        flush();
+        gl::fn.Uniform3fv(uEdges, ec, edges.data());
+        gl::fn.Uniform1i(uEdgeCount, ec);
+        gl::fn.Uniform4f(uGrad, gradFrom.x, gradFrom.y, gradTo.x, gradTo.y);
+
+        const float px[4] = {x0, x1, x1, x0};
+        const float py[4] = {y0, y0, y1, y1};
+        const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (const auto& tri : tris) {
+            for (const int i : tri) {
+                // vUV = pre-transform logical position for the half-plane tests.
+                put(0.0f, 0.0f, px[i], py[i], px[i], py[i], c1, c2, kModePoly, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+            }
+        }
+        flush();
+    }
 };
 
 // ===========================================================================
@@ -1493,6 +1737,12 @@ bool Renderer::init(SDL_Window* window, std::string* error) {
         }
     }
     I.uTex = gl::fn.GetUniformLocation(I.program, "uTex");
+    I.uEdges = gl::fn.GetUniformLocation(I.program, "uEdges");
+    I.uEdgeCount = gl::fn.GetUniformLocation(I.program, "uEdgeCount");
+    I.uGrad = gl::fn.GetUniformLocation(I.program, "uGrad");
+    if (I.uEdges < 0 || I.uEdgeCount < 0 || I.uGrad < 0) {
+        return fail("Renderer::init: shader uniforms uEdges/uEdgeCount/uGrad were not found");
+    }
 
     // ---- VAO / VBO ----
     gl::fn.GenVertexArrays(1, &I.vao);
@@ -1786,6 +2036,89 @@ void Renderer::drawLine(Vec2 a, Vec2 b, float thickness, Color color, bool round
     const float ang = std::atan2(dy, dx);
     const Rect r{(a.x + b.x) * 0.5f - len * 0.5f, (a.y + b.y) * 0.5f - thickness * 0.5f, len, thickness};
     impl_->emitRoundRect(r, roundCaps ? thickness * 0.5f : 0.0f, color, color, 0.0f, kModeFill, 0.0f, ang, kAaPad);
+}
+
+// ------------------------------------------------------------------ skewed / parallelogram
+Parallelogram skewBox(const Rect& cssBox, float skewDegrees) {
+    const float t = std::tan(degToRad(skewDegrees));
+    Parallelogram p;
+    p.y = cssBox.y;
+    p.h = cssBox.h;
+    p.w = cssBox.w;
+    p.bottomShift = cssBox.h * t;
+    p.x = cssBox.x - 0.5f * cssBox.h * t;
+    return p;
+}
+
+Parallelogram skewBounds(const Rect& bounds, float skewDegrees) {
+    const float t = std::tan(degToRad(skewDegrees));
+    const float shift = bounds.h * t;
+    Parallelogram p;
+    p.y = bounds.y;
+    p.h = bounds.h;
+    p.bottomShift = shift;
+    p.x = bounds.x - std::min(0.0f, shift);
+    p.w = std::max(0.0f, bounds.w - std::fabs(shift));
+    return p;
+}
+
+void Renderer::fillParallelogram(const Parallelogram& shape, Color color) {
+    if (!impl_ || !impl_->ready) return;
+    impl_->fillParallelogramImpl(shape, color, color);
+}
+
+void Renderer::fillParallelogram(const Parallelogram& shape, Color top, Color bottom) {
+    if (!impl_ || !impl_->ready) return;
+    impl_->fillParallelogramImpl(shape, top, bottom);
+}
+
+void Renderer::fillSkewedRect(const Rect& box, float skewDegrees, Color color) {
+    fillParallelogram(skewBox(box, skewDegrees), color);
+}
+
+void Renderer::fillTriangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
+    if (!impl_ || !impl_->ready) return;
+    const Vec2 pts[3] = {a, b, c};
+    impl_->fillPolygonImpl(std::span<const Vec2>(pts, 3), color, color, Vec2{0.0f, 0.0f}, Vec2{0.0f, 0.0f});
+}
+
+void Renderer::fillTriangleGradient(Vec2 a, Vec2 b, Vec2 c, Vec2 gradFrom, Vec2 gradTo, Color colorFrom,
+    Color colorTo) {
+    if (!impl_ || !impl_->ready) return;
+    const Vec2 pts[3] = {a, b, c};
+    impl_->fillPolygonImpl(std::span<const Vec2>(pts, 3), colorFrom, colorTo, gradFrom, gradTo);
+}
+
+void Renderer::fillConvexPolygon(std::span<const Vec2> points, Color color) {
+    if (!impl_ || !impl_->ready) return;
+    impl_->fillPolygonImpl(points, color, color, Vec2{0.0f, 0.0f}, Vec2{0.0f, 0.0f});
+}
+
+void Renderer::fillConvexPolygonGradient(std::span<const Vec2> points, Vec2 gradFrom, Vec2 gradTo, Color colorFrom,
+    Color colorTo) {
+    if (!impl_ || !impl_->ready) return;
+    impl_->fillPolygonImpl(points, colorFrom, colorTo, gradFrom, gradTo);
+}
+
+void Renderer::drawParallelogramImage(const Texture& texture, const Parallelogram& shape,
+    const SkewImageOptions& options) {
+    if (!impl_ || !impl_->ready || shape.empty()) return;
+    if (texture.id_ == 0) {
+        pushOpacity(options.tint.a);
+        impl_->drawSkewPlaceholderImpl(shape, options.placeholderLight);
+        const Vec2 c = shape.center();
+        const float iconSize = std::min(shape.w, shape.h) * 0.34f;
+        const Color ink = options.placeholderLight ? Color::hex(0x5C6E82, 0.80f) : Color::white(0.55f);
+        drawIcon(Icon::MusicNote, c.x, c.y, iconSize, ink);
+        popOpacity();
+        return;
+    }
+    impl_->drawParallelogramImageImpl(texture.id_, texture.width_, texture.height_, shape, options);
+}
+
+void Renderer::drawSkewedImage(const Texture& texture, const Rect& box, float skewDegrees,
+    const SkewImageOptions& options) {
+    drawParallelogramImage(texture, skewBox(box, skewDegrees), options);
 }
 
 // ------------------------------------------------------------------ images

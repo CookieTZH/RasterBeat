@@ -1,8 +1,13 @@
 Name: Glass Current
 Composer: RasterBeat Synth Lab
-Illustrator: RasterBeat Synth Lab
+Illustrator: RasterBeat Visual Lab
 Charter: RasterBeat
 Level: IN Lv.12
 Audio: audio.ogg
 Image: cover.png
 Chart: chart.json
+EZRanking: 5
+HDRanking: 8
+INRanking: 12
+ATRanking: 13
+SliceAudioStart: 8.0

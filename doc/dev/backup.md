@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0-dev.2 ｜ 更新 2026-12-17 ｜ 状态 稳定
 >
 > 对应代码 `scripts/backup-usb.ps1`
 
@@ -15,12 +15,12 @@
 | 内容 | 是否备份 | 说明 |
 | :--- | :--- | :--- |
 | `.git/`、`src/`、`tests/`、`doc/`、`scripts/`、`resources/` | 是 | 源码、测试、文档、截图与脚本 |
-| `assets/` | 是 | 含 `assets/presets/` 本地资源包（不在 Git 仓库，但备份保留） |
-| `build/` | 是 | 可执行文件、`SDL3.dll`、`assets/`、`resources/` 与 Mesa 软渲染 DLL，备份后可直接运行 |
+| `assets/` | 是 | 含 `assets/presets/` 本地资源包与 `assets/charts/community-*` 社区演示曲（均不在 Git 仓库，但备份保留） |
+| `build/` | 是 | 可执行文件、`SDL3.dll`、`assets/`（含社区曲与预设）、`resources/` 与 Mesa 软渲染 DLL，备份后可直接运行 |
 | `third_party/` | 是 | SDL3、miniaudio、stb、nlohmann/json、miniz 与许可 |
 | `README.md`、`CHANGELOG.md`、`CMakeLists.txt`、`CMakePresets.json`、`.gitignore`、`.gitattributes` | 是 | 构建与仓库配置 |
 | `build_t1/`、`build_t2/`、`build_t3/`、`build_tools/`、`build_assets/`、`build_debug/`、`__pycache__/` | 否 | 代理临时构建、Mesa 下载缓存与测试产物，可重建 |
-| 用户数据 `%APPDATA%\CookieTZH\RasterBeat\` | 否 | 设置、用户导入的谱面与成绩；需要时单独复制 |
+| 用户数据 `%APPDATA%\CookieTZH\RasterBeat\` | 否 | `settings.json`、`records.json`、用户导入的谱面与资源包；需要时单独复制 |
 
 > [!WARNING]
 >
@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup-usb.ps1
    ```
    退出码 0、PNG 生成且日志含 `[screenshot] OK` 即通过；Mesa DLL 已随 `build/` 复制，无需额外环境变量。
 3. 核对 `backup-manifest.txt` 中关键文件（`build/rasterbeat.exe`、`build/SDL3.dll`、`src/main.cpp`、`assets/charts/neon-raster/chart.json`、`doc/guide.md`、`README.md`）的 SHA256 与源一致。
-4. 备份目录中应存在 `assets/presets/`（本地资源包）与 `doc/img/app/`（截图）；若用于公开分发，先按[素材来源与许可](../../assets/NOTICE-来源与许可.md)移除或替换社区资源包。
+4. 备份目录中应存在 `assets/presets/`（本地资源包）、`assets/charts/community-*`（6 首社区演示曲，含 `SOURCE.md`）与 `doc/img/app/`（含 `app-10..15` 选歌页截图）；若用于公开分发，先按[素材来源与许可](../../assets/NOTICE-来源与许可.md)移除或替换社区资源包与社区演示曲——它们只允许随本地/U 盘备份保留，不进入公开 Git 仓库。
 
 ## 从备份恢复
 
@@ -70,6 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup-usb.ps1
 | 日期 | 版本 | 修改内容 | 作者 |
 | :--- | :--- | :--- | :--- |
 | 2026-12-16 | v0.1.0-dev | 首版；备份范围、脚本、校验与恢复步骤 | lead |
+| 2026-12-17 | v0.1.0-dev.2 | 备份范围纳入 6 首社区演示曲与选歌页截图；明确社区内容只随本地/备份保留 | lead |
 
 ## 相关文档
 
