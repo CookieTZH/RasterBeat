@@ -6,7 +6,7 @@
 >
 > 对应代码 `src/main.cpp`、`src/app/`
 
-本文带你在本机完成“构建并启动 RasterBeat → 读一张谱 → 真正玩一局 → 导入社区谱面 → 调设置与资源包 → 用命令行截图”的完整流程；不讲谱面字段与模块内部，分别见[谱面格式参考](./reference/chart-format.md)与[架构概览](./dev/architecture.md)。
+本文带你在本机完成“构建并启动 RasterBeat → 在 Phigros 风格选歌页选曲 → 读一张谱 → 真正玩一局 → 导入社区谱面 → 调设置与资源包 → 用命令行截图”的完整流程；选歌页的逐项交互与成绩规则见[选歌界面指引](./guides/song-select-guide.md)，谱面字段与模块内部见[谱面格式参考](./reference/chart-format.md)与[架构概览](./dev/architecture.md)。
 
 ## 前置条件
 
@@ -26,23 +26,41 @@ ctest --test-dir build --output-on-failure
 .\build\rasterbeat.exe
 ```
 
-成功标志：测试全部通过，随后出现 1280×800 的深色 **谱面库** 窗口，左侧是品牌图标与导航，中间是三张内置演示谱卡片。
+成功标志：测试全部通过（CTest 7 组）；随后出现 **Phigros 风格选歌页**：全屏黑色斜切布局，左侧曲目列表（本地/备份默认选中《人是猫》，公开克隆与发布包默认选中《Glass Current》），右侧大曲绘与四难度定数，底部 7 位分数与 `NEW`，右下“开始”按钮。
 
 > [!WARNING]
 >
 > 直接双击 `rasterbeat.exe` 前请确认 `build/SDL3.dll`、`build/assets/` 与 `build/resources/` 与 exe 位于同一目录（构建后会自动复制）。只复制 exe 会启动失败。
 
-首次启动不写入仓库：设置与用户曲库位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`respacks/`）。内置演示谱从 `build/assets/charts/` 只读加载。窗口首次打开时应看到：
+首次启动不写入仓库：设置、用户曲库、成绩与用户资源包位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`records.json`、`respacks/`）。内置演示曲从 `build/assets/charts/` 只读加载；本地/备份含 6 首 Phira 社区演示曲（仅本地，不进公开仓库）与 3 首原创演示曲；公开克隆与发布包只有 3 首原创。窗口首次打开时应看到选歌页：
 
 <p align="center">
-  <img src="./img/app/app-01-library-dark.png" alt="深色谱面库：左侧导航，中间三张原创演示谱卡片与导入更多谱面占位，右侧选中谱面详情与开始游玩按钮" width="70%">
+  <img src="./img/app/app-10-songselect-1440x780.png" alt="Phigros 风格选歌页：左侧黑色斜带列出六首社区演示曲，人是猫选中；右侧大曲绘、四难度图标与光束、曲绘署名、小头像；底部四难度格、分数与 NEW、开始按钮" width="92%">
 </p>
+
+## 选歌页：默认入口
+
+选歌页是独立的全屏界面（不带 Fluent 侧栏），与 Fluent 谱面库/设置/关于/游玩是两套视觉；完整交互、排序、成绩与预览规则见[选歌界面指引](./guides/song-select-guide.md)。
+
+1. 启动后点击左侧任意一行选曲：曲绘、模糊背景、署名、四难度定数与分数一起更新，并自动播放 15 秒循环预览。
+2. 点击右侧四个线性图标之一，或底部详情条的四难度格，切换 EZ / HD / IN / AT；两处高亮与列表所有行的数字同步。
+3. 点击左上“排序方式”循环 默认 / 难度 / 名称；点击右上玩家条或右下圆形小头像折叠/展开名称。
+4. 点击右下 **开始**：预览停止 → 2s 斜切黑幕 → 进入游玩；从选歌进入时，暂停/结算的返回按钮为“返回选歌”，返回后保留曲目/难度并显示本次成绩。
+5. 点击左上返回箭头进入 **Fluent 谱面库**；“设置”进入 Fluent 设置页；从侧栏“选歌”可随时回到选歌页。
+
+> [!NOTE]
+>
+> 一个曲目条目只有一张可玩谱面：EZ / HD / IN / AT 共用该谱面，成绩按难度分别记录；四难度独立谱面映射尚未实现。未游玩显示 `0000000` / `00.00%` / `NEW`；自动演示不写成绩。
 
 ## 读一张谱并开始游玩
 
-**谱面库** 页左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。
+**Fluent 谱面库** 页（选歌页返回箭头或侧栏“谱面库”）左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。本地/备份曲库有 9 首（6 社区 + 3 原创），公开克隆与发布包为 3 首原创 + 你的导入曲。
 
-1. 选一张演示谱（例如 **Neon Raster**），确认右下 **开始游玩** 可用。
+<p align="center">
+  <img src="./img/app/app-01-library-dark.png" alt="Fluent 3 谱面库（本地 9 首：社区 6 首 + 原创 3 首）：左侧导航含选歌/谱面库/设置/关于，中间卡片网格与滚动，右侧选中谱面详情与开始游玩" width="70%">
+</p>
+
+1. 选一张谱（例如 **Neon Raster** 或社区曲 **人是猫**），确认右下 **开始游玩** 可用。
 2. 点击后进入 16:9 舞台：左上暂停、顶部居中连击、右上 7 位分数、顶部进度条、中央动态判定线与音符。
 3. 用键盘或鼠标/触摸击打音符；音符到达判定线时按对应时机按下。
 
@@ -114,9 +132,9 @@ ctest --test-dir build --output-on-failure
 
 > [!NOTE]
 >
-> 截图使用隔离的 `--user-dir build\screenshot_user`，因此“曲库路径”显示为 `build\screenshot_user\charts`，避免暴露个人目录；正常运行时该路径是 `%APPDATA%\CookieTZH\RasterBeat\charts`。截图中的资源包来自 `assets/presets/`，自 v0.1.0dev3 起随仓库与发行包一并分发（署名与来源见[素材来源与许可](../assets/NOTICE-来源与许可.md)）。
+> 截图使用隔离的 `--user-dir build\screenshot_user`，因此“曲库路径”显示为 `build\screenshot_user\charts`，避免暴露个人目录；正常运行时该路径是 `%APPDATA%\CookieTZH\RasterBeat\charts`。截图中的资源包来自 `assets/presets/`（5 套社区预设，自 v0.1.0dev3 起随仓库与发行包分发）。
 
-**资源包** 是可选皮肤：内置绘制始终可用；资源包只改变音符/打击特效等皮肤表现，不改变判定、时钟与计分。`assets/presets/` 自带 5 套社区预设（自 v0.1.0dev3 起随仓库与发行包分发），也可以把包放到用户目录 `respacks/` 后重新扫描。来源、署名与授权提示见[资源包指南](./guides/resource-pack-guide.md)与[素材来源与许可](../assets/NOTICE-来源与许可.md)。
+**资源包** 是可选皮肤：内置绘制始终可用；资源包只改变音符/打击特效等皮肤表现，不改变判定、时钟与计分。5 套社区预设（`assets/presets/`）自 v0.1.0dev3 起随仓库与发行包一并分发；也可在 `assets/presets/` 放入自己的资源包，或把包放到用户目录 `respacks/` 后重新扫描。使用、署名与再分发边界见[资源包指南](./guides/resource-pack-guide.md)与[素材来源与许可](../assets/NOTICE-来源与许可.md)。
 
 浅色主题截图见 `doc/img/app/app-02-library-light.png` 与 `doc/img/app/app-04-settings-light.png`；深色与浅色共用同一布局与控件，仅 token 不同。
 
@@ -125,7 +143,13 @@ ctest --test-dir build --output-on-failure
 除交互模式外，`rasterbeat.exe` 支持无人工点击的验证模式；日志默认写到 `<exe 目录>/rasterbeat.log`，也可用 `--log <file>` 指定。以下命令均在仓库根目录执行。
 
 ```powershell
-# 曲库深色截图
+# 选歌页 1440×780（默认首曲/EZ/NEW；本地为社区曲《人是猫》）
+.\build\rasterbeat.exe --page select --width 1440 --height 780 --user-dir build\screenshot_user --screenshot build\screenshots\app-10-songselect-1440x780.png
+
+# 指定曲目/难度；--demo-records 只在内存 seed 已游玩成绩
+.\build\rasterbeat.exe --page select --width 1440 --height 780 --song "Glass Current" --difficulty in --demo-records --user-dir build\screenshot_user --screenshot build\screenshots\app-11-songselect-in.png
+
+# 曲库深色截图（Fluent 谱面库；本地 9 首）
 .\build\rasterbeat.exe --page library --theme dark --screenshot build\screenshots\library.png
 
 # 游玩第 17.1 秒的自动演示画面
@@ -151,13 +175,14 @@ ctest --test-dir build --output-on-failure
 ## 做完之后检查
 
 - [ ] `cmake --preset default`、`cmake --build --preset default`、`ctest --test-dir build --output-on-failure` 均成功。
-- [ ] 启动后能看到三张内置演示谱；切换卡片时右侧详情同步更新。
-- [ ] 进入 **Neon Raster** 能完整游玩或自动演示到结算；`--autoplay-run` 报告 AP / 1,000,000。
-- [ ] 暂停、继续、重新开始、返回曲库都可用；暂停期间音频与进度冻结。
+- [ ] 启动后默认看到 Phigros 风格选歌页：本地 6 首社区 + 3 首原创（首曲《人是猫》选中、EZ、`0000000` / `00.00%` / `NEW`），公开 clone 与发布包为 3 首原创；切换行/难度/排序时联动正确。
+- [ ] 选歌页的返回箭头回 Fluent 谱面库、设置进 Fluent 设置页、侧栏“选歌”回选歌页；从选歌页开始游玩后暂停/结算按钮为“返回选歌”，返回后保留曲目/难度并显示成绩。
+- [ ] 进入 **Neon Raster** 或社区曲 **人是猫** 能完整游玩/自动演示到结算；`--autoplay-run --chart "Neon Raster"` 报告 AP / 1,000,000。
+- [ ] 暂停、继续、重新开始、返回曲库/选歌都可用；暂停期间音频与进度冻结；自动演示不写选歌成绩。
 - [ ] 能导入一个 `.pez` 或谱面文件夹；坏包/坏 JSON 被拒绝且原曲库不变。
 - [ ] 设置修改会在重启后保留；深浅主题与减少动效生效。
 - [ ] 资源包列表能看到本地预设；选中后游戏内音符/特效使用对应皮肤，取消后回退内置绘制。
-- [ ] 截图与日志生成成功；README 中的截图与实际界面一致。
+- [ ] 截图与日志生成成功；README 中的截图与实际界面一致（`app-10..15` 为选歌页）。
 
 ## 常见问题
 
@@ -165,9 +190,29 @@ ctest --test-dir build --output-on-failure
 
 当前虚拟机只有 GDI Generic 1.1，需要软件 OpenGL。把 Mesa llvmpipe 的 `opengl32.dll`、`libgallium_wgl.dll`、`libLLVM-23.dll` 等同目录 DLL 放到 `rasterbeat.exe` 旁（开发环境在 `build_tools/mesa/x64/`，最终备份的 `build/` 已带）；程序会自动设置 `GALLIUM_DRIVER=llvmpipe`。不要在没有 Mesa 的机器上只复制 `opengl32.dll` 一个文件。
 
-**启动后提示音频设备不可用**
+**启动后看到的是选歌页，不是 Fluent 谱面库**
 
-`AudioEngine::init()` 打不开默认播放设备时会给出错误提示并阻止游玩，读谱与设置仍可使用。请检查系统输出设备；远程桌面/无声卡环境可先解决设备问题，不要用“假时钟”继续游玩。截图模式在无音频设备时仍可渲染确定性画面。
+当前默认启动页是 Phigros 风格选歌页（独立全屏、无侧栏）。点左上返回箭头进入 Fluent 谱面库；“设置”进入 Fluent 设置页；从 Fluent 侧栏点“选歌”可回到选歌页。`--page library` 可直接以 Fluent 谱面库启动。
+
+**选歌列表只有 3 首，没有《人是猫》等社区曲**
+
+公开 Git 仓库不包含 6 首 Phira 社区演示曲（未获再分发许可，仅本地/U 盘备份保留）；5 套社区资源包自 v0.1.0dev3 起随仓库与发行包分发；发布包与公开仓库一致，不含社区曲（仅 3 首原创）。本地/备份应看到 9 首（6 社区 + 3 原创）；若本地也缺社区曲，确认 `assets/charts/community-*` 是否存在且 `build/assets/charts/` 已同步复制（重新构建或手动复制）。公开 clone 可自行导入 `.pez`/文件夹补充曲目。
+
+**选了 EZ，但进游戏后觉得像 IN 难度**
+
+当前一个曲目条目只有一张可玩谱面，EZ / HD / IN / AT 共用该谱面；战绩按所选难度分别记录。独立四难度谱面映射尚未实现，详见[选歌界面指引](./guides/song-select-guide.md)。
+
+**选歌页成绩没保存 / 为什么截图里有分数**
+
+真实手玩完成结算后才会写入 `records.json`（`%APPDATA%\CookieTZH\RasterBeat\records.json`，`--user-dir` 时为该目录）；**自动演示不写成绩**。截图/验收里的 0987654、1000000 等由 `--demo-records` 只在内存 seed，不写盘、不覆盖真实成绩。手动删除 `records.json` 可重置为全部 `NEW`。
+
+**选歌页没有预览声音**
+
+先确认系统输出设备与“设置 → 音频 → 音乐音量”；预览跟随该音量。`--screenshot` 与自动化默认禁用预览；音频设备不可用时选歌页仍可操作，只是静默。预览为 15 秒循环、前后 1 秒淡入淡出，切歌/开始/设置/离开会停止或重载。
+
+**启动后提示音频设备不可用（游玩）**
+
+`AudioEngine::init()` 打不开默认播放设备时会给出错误提示并阻止游玩，读谱与设置仍可使用；选歌页预览会静默降级。请检查系统输出设备；远程桌面/无声卡环境可先解决设备问题，不要用“假时钟”继续游玩。截图模式在无音频设备时仍可渲染确定性画面。
 
 **导入 `.pez` 提示“路径穿越”或拒绝**
 
@@ -183,7 +228,7 @@ ctest --test-dir build --output-on-failure
 
 **资源包列表是空的**
 
-把 Phira 格式资源包放到 `%APPDATA%\CookieTZH\RasterBeat\respacks\`（或开发环境的 `assets/presets/`）后点 **重新扫描**。`assets/presets/` 自带 5 套预设并随仓库/发行包分发；包格式、署名与授权提示见[资源包指南](./guides/resource-pack-guide.md)。
+把 Phira 格式资源包放到 `%APPDATA%\CookieTZH\RasterBeat\respacks\`（或 `assets/presets/`）后点 **重新扫描**。5 套社区预设随仓库/发行包分发；公开仓库不含社区演示曲。包格式与授权见[资源包指南](./guides/resource-pack-guide.md)。
 
 **截图命令卡住不退出**
 
@@ -194,9 +239,13 @@ Mesa llvmpipe 下 `SDL_DestroyWindow` 会挂起，应用使用 `shutdown → flu
 | 日期 | 版本 | 修改内容 | 作者 |
 | :--- | :--- | :--- | :--- |
 | 2026-12-16 | v0.1.0-dev | 首版；构建、曲库、游玩、导入、设置、资源包与截图验证 | lead |
+| 2026-12-17 | v0.1.0-dev.2 | 默认入口改为 Phigros 选歌页；补选歌流程、9 首本地曲库/3 首公开 clone、成绩与预览、社区曲与截图 FAQ | lead |
+| 2026-12-18 | v0.1.0dev3 | 合并选歌页文档；同步修复批次与资源包分发口径（5 套预设随仓库/发行包，社区曲仍本地-only） | lead |
 
 ## 相关文档
 
+- [选歌界面指引](./guides/song-select-guide.md)
+- [Phigros 风格选歌界面规格](./reference/phigros-web-ui-spec.md)
 - [谱面格式参考](./reference/chart-format.md)
 - [资源包指南](./guides/resource-pack-guide.md)
 - [架构概览](./dev/architecture.md)

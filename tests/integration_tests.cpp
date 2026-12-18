@@ -233,138 +233,213 @@ rb::PlayResult runScript(const rb::Chart& chart, const std::vector<ScriptEvent>&
 // 1. Demo assets: library scan + chart parsing + choreography
 // ===========================================================================
 
+// The bundled library is dynamic:
+//   * the 3 original songs (assets/charts/{glass-current,neon-raster,signal-horizon})
+//     are always present in the public repository and get the strict checks,
+//     autoplay + simulated DFJK/Space runs;
+//   * community songs (assets/charts/community-*; local-only, git-ignored) may
+//     add any number of extra entries: they only need to load and expose notes.
+// Nothing here hard-codes the total number of songs, their titles, their
+// durations or their note counts, so the public clone (3) and the local/U-disk
+// workspace (3 + community songs) both stay green.
 struct DemoChart {
     rb::LibraryEntry entry;
     rb::Chart chart;
+    bool original = false;  // one of the 3 bundled original songs
 };
 
-std::vector<DemoChart> testDemoCharts(const fs::path& assetsDir, const fs::path& workDir) {
-    std::printf("[1] demo assets: library scan + chart parse\n");
+struct DemoSummary {
+    int count = 0;
+    int originals = 0;
+    int community = 0;
+    int neonNotes = 0;
+    double neonContentEnd = 0.0;
+    double neonAudioDuration = 0.0;
+};
+
+bool isOriginalDemoId(const std::string& id) {
+    return id.find("glass-current") != std::string::npos || id.find("neon-raster") != std::string::npos ||
+           id.find("signal-horizon") != std::string::npos;
+}
+
+DemoSummary testDemoCharts(const fs::path& assetsDir, const fs::path& workDir, std::vector<DemoChart>& result) {
+    std::printf("[1] demo assets: library scan + chart parse (dynamic bundled set)\n");
     const fs::path bundled = assetsDir / "charts";
     const fs::path userCharts = workDir / "user_charts";
     fs::create_directories(userCharts);
+
+    // Expected bundled count = package folders actually present under assets/charts.
+    int expectedDirs = 0;
+    std::error_code dirEc;
+    if (fs::is_directory(bundled, dirEc)) {
+        for (const auto& item : fs::directory_iterator(bundled, dirEc)) {
+            if (!item.is_directory(dirEc)) continue;
+            if (fs::exists(item.path() / "chart.json", dirEc) || fs::exists(item.path() / "info.txt", dirEc)) ++expectedDirs;
+        }
+    }
+    CHECK(expectedDirs >= 3, "at least the 3 original bundled charts exist under assets/charts (" +
+                                 std::to_string(expectedDirs) + " packages found)");
+
     rb::ChartLibrary library(userCharts, bundled);
     const auto& entries = library.entries();
-    CHECK(entries.size() == 3, "3 bundled demo charts found");
-    CHECK(library.scanIssues().empty(), "no scan issues in bundled demo charts");
+    CHECK(static_cast<int>(entries.size()) == expectedDirs,
+        "library exposes every bundled package: " + std::to_string(entries.size()) + " entries vs " +
+            std::to_string(expectedDirs) + " folders");
+    CHECK(library.scanIssues().empty(), "no scan issues in bundled assets/charts");
 
+    DemoSummary summary;
+    summary.count = static_cast<int>(entries.size());
     std::set<std::string> titles;
-    std::vector<DemoChart> result;
+    int communityIds = 0;
     for (const rb::LibraryEntry& entry : entries) {
+        const bool original = isOriginalDemoId(entry.id);
+        const bool community = entry.id.find("community-") != std::string::npos;
+        if (community) ++communityIds;
+        if (original) ++summary.originals;
+
+        // ---- checks that apply to every bundled entry -----------------------
         CHECK(entry.readOnly, "bundled entry is read-only: " + entry.id);
         CHECK(entry.valid, "bundled entry valid: " + entry.id);
         CHECK(entry.id.rfind("bundled:", 0) == 0, "bundled id prefix: " + entry.id);
         CHECK(!entry.chartPath.empty() && fs::exists(entry.chartPath), "chart file exists: " + entry.id);
         CHECK(!entry.audioPath.empty() && fs::exists(entry.audioPath), "audio file exists: " + entry.id);
-        CHECK(!entry.imagePath.empty() && fs::exists(entry.imagePath), "cover image exists: " + entry.id);
-        CHECK(entry.formatLabel == "Phigros v3", "format is Phigros v3: " + entry.id + " -> " + entry.formatLabel);
-        CHECK(entry.totalNotes >= 120, "demo chart has a healthy note count: " + std::to_string(entry.totalNotes));
-        CHECK(entry.audioDurationKnown, "audio duration probed: " + entry.id);
-        CHECK(std::fabs(entry.duration - 36.0) < 0.2, "audio duration ~36.0s: " + std::to_string(entry.duration));
-        CHECK(!entry.meta.title.empty() && !entry.meta.artist.empty() && !entry.meta.charter.empty(),
-            "metadata title/artist/charter present: " + entry.id);
-        CHECK(entry.meta.illustrator == "RasterBeat Synth Lab", "original illustrator credit: " + entry.id);
-        titles.insert(entry.meta.title);
+        if (!entry.imagePath.empty()) CHECK(fs::exists(entry.imagePath), "cover image exists when declared: " + entry.id);
+        CHECK(!entry.formatLabel.empty(), "format label present: " + entry.id);
+        CHECK(!entry.meta.title.empty() && !entry.meta.artist.empty(), "metadata title/artist present: " + entry.id);
+        CHECK(entry.totalNotes > 0, "bundled chart has notes: " + entry.id + " -> " + std::to_string(entry.totalNotes));
+        CHECK(entry.totalJudgements >= entry.totalNotes, "judgement count >= note count: " + entry.id);
+        if (entry.audioDurationKnown) CHECK(entry.duration > 5.0, "probed audio duration is sane: " + entry.id);
+        if (original) titles.insert(entry.meta.title);
 
         rb::ChartLoadResult loaded = library.loadChart(entry);
         CHECK(loaded.ok, "chart loads: " + entry.id + " (" + loaded.error + ")");
         if (!loaded.ok) continue;
         const rb::Chart& chart = loaded.chart;
-        CHECK(chart.totalNotes == entry.totalNotes, "entry/chart note count agree");
-        CHECK(chart.totalJudgements() == entry.totalJudgements, "entry/chart judgement count agree");
-        CHECK(chart.fakeNotes == 0, "no fake notes in demo charts");
-        CHECK(chart.lines.size() == 2, "two judge lines in: " + entry.id);
-        CHECK(chart.contentEnd <= 35.0 + 1e-6, "last note ends at least 1s before the 36s audio: " +
-                                                  std::to_string(chart.contentEnd));
-        CHECK(chart.contentEnd >= 32.0, "content actually reaches the end of the song");
-        CHECK(chart.firstNoteTime >= 1.0 && chart.firstNoteTime <= 4.5, "first note has a lead-in: " +
-                                                                            std::to_string(chart.firstNoteTime));
-
-        int taps = 0, drags = 0, holds = 0, flicks = 0, below = 0;
+        CHECK(chart.totalNotes == entry.totalNotes, "entry/chart note count agree: " + entry.id);
+        CHECK(chart.totalJudgements() == entry.totalJudgements, "entry/chart judgement count agree: " + entry.id);
+        CHECK(static_cast<int>(chart.notes.size()) == chart.totalNotes + chart.fakeNotes,
+            "notes vector matches real+fake counts: " + entry.id);
+        CHECK(chart.contentEnd > 1.0, "chart content end is sane: " + entry.id + " -> " + std::to_string(chart.contentEnd));
         for (const rb::Note& note : chart.notes) {
-            switch (note.type) {
-                case rb::NoteType::Tap: ++taps; break;
-                case rb::NoteType::Drag: ++drags; break;
-                case rb::NoteType::Hold: ++holds; break;
-                case rb::NoteType::Flick: ++flicks; break;
-            }
-            if (note.below) ++below;
-            CHECK(note.time >= 0.0 && note.time <= 36.0, "note time inside song: " + entry.id);
-            CHECK(note.floorPosition >= -1e-9, "floor position finalized");
+            CHECK(std::isfinite(note.time) && note.time >= 0.0, "note time is finite and non-negative: " + entry.id);
+            CHECK(note.floorPosition >= -1e-9, "floor position finalized: " + entry.id);
         }
-        CHECK(taps > 0, "has Tap notes: " + entry.id);
-        CHECK(drags > 0, "has Drag notes: " + entry.id);
-        CHECK(holds > 0, "has Hold notes: " + entry.id);
-        CHECK(flicks > 0, "has Flick notes: " + entry.id);
-        CHECK(below > 0, "has notesBelow as well as notesAbove: " + entry.id);
 
-        bool anyMove = false, anyRotate = false, anyAlpha = false, anySpeed = false;
-        for (const rb::JudgeLine& line : chart.lines) {
-            anyMove = anyMove || !line.moveX.empty();
-            anyRotate = anyRotate || !line.rotate.empty();
-            anyAlpha = anyAlpha || !line.alpha.empty();
-            if (line.speedSpans.size() > 1) {
-                // A real speed change: the floor slope differs from 1.0 somewhere.
-                for (const auto& span : line.speedSpans) {
-                    if (std::fabs(span.startValue - 1.0) > 0.05 || std::fabs(span.endValue - 1.0) > 0.05) {
-                        anySpeed = true;
+        if (community) {
+            CHECK(entry.id.find("community-") != std::string::npos, "community id keeps its prefix: " + entry.id);
+        }
+
+        // ---- strict choreography checks: the 3 original songs only -----------
+        if (original) {
+            CHECK(entry.formatLabel == "Phigros v3", "original format is Phigros v3: " + entry.id + " -> " +
+                                                         entry.formatLabel);
+            CHECK(!entry.imagePath.empty() && fs::exists(entry.imagePath), "original cover image exists: " + entry.id);
+            CHECK(entry.totalNotes >= 120, "original chart has a healthy note count: " + std::to_string(entry.totalNotes));
+            CHECK(entry.audioDurationKnown, "original audio duration probed: " + entry.id);
+            CHECK(std::fabs(entry.duration - 36.0) < 0.2, "original audio duration ~36.0s: " + std::to_string(entry.duration));
+            CHECK(!entry.meta.charter.empty(), "original charter present: " + entry.id);
+            CHECK(entry.meta.illustrator.find("RasterBeat") != std::string::npos,
+                "original illustrator credit is a RasterBeat studio: " + entry.meta.illustrator);
+            CHECK(chart.fakeNotes == 0, "no fake notes in original charts: " + entry.id);
+            CHECK(chart.lines.size() == 2, "two judge lines in original charts: " + entry.id);
+            CHECK(chart.contentEnd <= 35.0 + 1e-6, "original last note ends at least 1s before the 36s audio: " +
+                                                       std::to_string(chart.contentEnd));
+            CHECK(chart.contentEnd >= 32.0, "original content reaches the end of the song: " + entry.id);
+            CHECK(chart.firstNoteTime >= 1.0 && chart.firstNoteTime <= 4.5, "original first note has a lead-in: " +
+                                                                                std::to_string(chart.firstNoteTime));
+
+            int taps = 0, drags = 0, holds = 0, flicks = 0, below = 0;
+            for (const rb::Note& note : chart.notes) {
+                switch (note.type) {
+                    case rb::NoteType::Tap: ++taps; break;
+                    case rb::NoteType::Drag: ++drags; break;
+                    case rb::NoteType::Hold: ++holds; break;
+                    case rb::NoteType::Flick: ++flicks; break;
+                }
+                if (note.below) ++below;
+                CHECK(note.time <= 36.0, "original note time inside song: " + entry.id);
+            }
+            CHECK(taps > 0, "has Tap notes: " + entry.id);
+            CHECK(drags > 0, "has Drag notes: " + entry.id);
+            CHECK(holds > 0, "has Hold notes: " + entry.id);
+            CHECK(flicks > 0, "has Flick notes: " + entry.id);
+            CHECK(below > 0, "has notesBelow as well as notesAbove: " + entry.id);
+
+            bool anyMove = false, anyRotate = false, anyAlpha = false, anySpeed = false;
+            for (const rb::JudgeLine& line : chart.lines) {
+                anyMove = anyMove || !line.moveX.empty();
+                anyRotate = anyRotate || !line.rotate.empty();
+                anyAlpha = anyAlpha || !line.alpha.empty();
+                if (line.speedSpans.size() > 1) {
+                    for (const auto& span : line.speedSpans) {
+                        if (std::fabs(span.startValue - 1.0) > 0.05 || std::fabs(span.endValue - 1.0) > 0.05) {
+                            anySpeed = true;
+                        }
                     }
                 }
             }
-        }
-        CHECK(anyMove, "judge line movement events present: " + entry.id);
-        CHECK(anyRotate, "judge line rotation events present: " + entry.id);
-        CHECK(anyAlpha, "judge line alpha events present: " + entry.id);
-        CHECK(anySpeed, "speed change events present: " + entry.id);
+            CHECK(anyMove, "judge line movement events present: " + entry.id);
+            CHECK(anyRotate, "judge line rotation events present: " + entry.id);
+            CHECK(anyAlpha, "judge line alpha events present: " + entry.id);
+            CHECK(anySpeed, "speed change events present: " + entry.id);
 
-        // Second line is hidden before its section and visible inside it: the
-        // alpha + multi-line choreography actually takes effect in stateAt().
-        const rb::JudgeLine& partner = chart.lines[1];
-        double hiddenAlpha = 2.0, visibleAlpha = -1.0;
-        double hiddenAt = -1.0, visibleAt = -1.0;
-        for (double t = 0.0; t <= chart.contentEnd; t += 0.05) {
-            const rb::LineState st = partner.stateAt(t);
-            if (st.alpha < hiddenAlpha) {
-                hiddenAlpha = st.alpha;
-                hiddenAt = t;
+            // Second line is hidden before its section and visible inside it.
+            const rb::JudgeLine& partner = chart.lines[1];
+            double hiddenAlpha = 2.0, visibleAlpha = -1.0;
+            double hiddenAt = -1.0, visibleAt = -1.0;
+            for (double t = 0.0; t <= chart.contentEnd; t += 0.05) {
+                const rb::LineState st = partner.stateAt(t);
+                if (st.alpha < hiddenAlpha) {
+                    hiddenAlpha = st.alpha;
+                    hiddenAt = t;
+                }
+                if (st.alpha > visibleAlpha) {
+                    visibleAlpha = st.alpha;
+                    visibleAt = t;
+                }
             }
-            if (st.alpha > visibleAlpha) {
-                visibleAlpha = st.alpha;
-                visibleAt = t;
+            CHECK(hiddenAlpha < 0.05, "partner line fully hidden at some point (" + std::to_string(hiddenAt) + "s): " + entry.id);
+            CHECK(visibleAlpha > 0.95, "partner line fully visible at some point (" + std::to_string(visibleAt) + "s): " + entry.id);
+            CHECK(visibleAt > hiddenAt, "partner line fades in after being hidden: " + entry.id);
+
+            // Line 0 leaves the centre and rotates at some point.
+            bool moved = false, rotated = false;
+            for (double t = 0.0; t <= chart.contentEnd; t += 0.1) {
+                const rb::LineState st = chart.lines[0].stateAt(t);
+                if (std::fabs(st.x - 0.5) > 0.03 || std::fabs(st.y - 0.5) > 0.015) moved = true;
+                if (std::fabs(st.rotation) > 1.0) rotated = true;
+            }
+            CHECK(moved, "main line moves away from the centre: " + entry.id);
+            CHECK(rotated, "main line rotates: " + entry.id);
+
+            // Floor integration reflects the speed plan.
+            const rb::JudgeLine& main = chart.lines[0];
+            bool boosted = false;
+            for (double t = 0.0; t + 1.0 <= chart.contentEnd; t += 0.25) {
+                const double delta = main.floorAt(t + 1.0) - main.floorAt(t);
+                if (delta > 1.1) boosted = true;
+                CHECK(delta > 0.0, "floor advances monotonically: " + entry.id);
+            }
+            CHECK(boosted, "speed change makes floor advance faster than 1.0x: " + entry.id);
+
+            if (entry.id.find("neon-raster") != std::string::npos) {
+                summary.neonNotes = entry.totalNotes;
+                summary.neonContentEnd = chart.contentEnd;
+                summary.neonAudioDuration = entry.duration;
             }
         }
-        CHECK(hiddenAlpha < 0.05, "partner line fully hidden at some point (" + std::to_string(hiddenAt) + "s): " + entry.id);
-        CHECK(visibleAlpha > 0.95, "partner line fully visible at some point (" + std::to_string(visibleAt) + "s): " + entry.id);
-        CHECK(visibleAt > hiddenAt, "partner line fades in after being hidden: " + entry.id);
 
-        // Line 0 leaves the centre and rotates at some point (movement/rotation
-        // are not just parsed but visible through stateAt()).
-        bool moved = false, rotated = false;
-        for (double t = 0.0; t <= chart.contentEnd; t += 0.1) {
-            const rb::LineState st = chart.lines[0].stateAt(t);
-            if (std::fabs(st.x - 0.5) > 0.03 || std::fabs(st.y - 0.5) > 0.015) moved = true;
-            if (std::fabs(st.rotation) > 1.0) rotated = true;
-        }
-        CHECK(moved, "main line moves away from the centre: " + entry.id);
-        CHECK(rotated, "main line rotates: " + entry.id);
-
-        // Floor integration reflects the speed plan: during a boosted section the
-        // floor advances faster than plain 1.0 * seconds.
-        const rb::JudgeLine& main = chart.lines[0];
-        bool boosted = false;
-        for (double t = 0.0; t + 1.0 <= chart.contentEnd; t += 0.25) {
-            const double delta = main.floorAt(t + 1.0) - main.floorAt(t);
-            if (delta > 1.1) boosted = true;
-            CHECK(delta > 0.0, "floor advances monotonically: " + entry.id);
-        }
-        CHECK(boosted, "speed change makes floor advance faster than 1.0x: " + entry.id);
-
-        result.push_back({entry, chart});
+        result.push_back({entry, chart, original});
     }
-    CHECK(titles.count("Neon Raster") == 1, "demo title Neon Raster present");
-    CHECK(titles.count("Glass Current") == 1, "demo title Glass Current present");
-    CHECK(titles.count("Signal Horizon") == 1, "demo title Signal Horizon present");
-    return result;
+    summary.community = communityIds;
+    CHECK(summary.originals == 3, "exactly the 3 original songs are present: " + std::to_string(summary.originals));
+    CHECK(titles.count("Neon Raster") == 1, "original title Neon Raster present");
+    CHECK(titles.count("Glass Current") == 1, "original title Glass Current present");
+    CHECK(titles.count("Signal Horizon") == 1, "original title Signal Horizon present");
+    CHECK(summary.neonNotes > 0, "Neon Raster note count captured for the import fixtures");
+    std::printf("    bundled: %d entries (%d original + %d community)\n", summary.count, summary.originals,
+        summary.community);
+    return summary;
 }
 
 // ===========================================================================
@@ -372,14 +447,21 @@ std::vector<DemoChart> testDemoCharts(const fs::path& assetsDir, const fs::path&
 // ===========================================================================
 
 void testAutoplay(const std::vector<DemoChart>& charts) {
-    std::printf("[2] autoplay: full playthrough, AP / 1,000,000, chunk independence\n");
+    std::printf("[2] autoplay: full playthrough of the 3 original songs, AP / 1,000,000, chunk independence\n");
+    int ran = 0;
     for (const DemoChart& demo : charts) {
+        // Community songs are long (35 MB charts, minutes of audio) and are not
+        // part of the autoplay/DFJK regression workload; they are only checked
+        // for loadability in testDemoCharts.
+        if (!demo.original) continue;
+        ++ran;
         const rb::Chart& chart = demo.chart;
         const int total = chart.totalJudgements();
+        const double audioDuration = demo.entry.duration;
+        const double end = std::max(chart.contentEnd, audioDuration) + 0.8;
         const auto run = [&](bool randomChunks) -> rb::PlayResult {
             rb::GameSession session(chart, true);
             session.reset(true);
-            const double end = std::max(chart.contentEnd, 36.0) + 0.8;
             double t = 0.0;
             std::uint32_t seed = 0x1234567u;
             while (t < end) {
@@ -414,7 +496,7 @@ void testAutoplay(const std::vector<DemoChart>& charts) {
         // Records: one per judgement, chronological, all Perfect, zero offset.
         rb::GameSession audit(chart, true);
         audit.reset(true);
-        for (double t = 0.0; t <= std::max(chart.contentEnd, 36.0) + 0.8; t += 1.0 / 90.0) audit.advanceTo(t);
+        for (double t = 0.0; t <= end; t += 1.0 / 90.0) audit.advanceTo(t);
         audit.finish();
         const auto& records = audit.records();
         CHECK(static_cast<int>(records.size()) == total, "one record per judgement point: " + demo.entry.id);
@@ -441,6 +523,7 @@ void testAutoplay(const std::vector<DemoChart>& charts) {
         CHECK(tailRecords == chart.holdCount(), "one hold-tail record per hold: " + std::to_string(tailRecords) + "/" +
                                                      std::to_string(chart.holdCount()));
     }
+    CHECK(ran == 3, "autoplay exercised exactly the 3 original songs: " + std::to_string(ran));
 }
 
 // ===========================================================================
@@ -448,9 +531,12 @@ void testAutoplay(const std::vector<DemoChart>& charts) {
 // ===========================================================================
 
 void testManualPlay(const std::vector<DemoChart>& charts) {
-    std::printf("[3] manual play: DFJK / Space simulation on real charts\n");
+    std::printf("[3] manual play: DFJK / Space simulation on the 3 original charts\n");
     std::array<bool, 5> usedSlots{false, false, false, false, false};
+    int ran = 0;
     for (const DemoChart& demo : charts) {
+        if (!demo.original) continue;  // community songs are not part of the DFJK script workload
+        ++ran;
         const rb::Chart& chart = demo.chart;
         const int total = chart.totalJudgements();
         const std::vector<ScriptEvent> script = buildScript(chart, ScriptOptions{}, usedSlots);
@@ -463,12 +549,34 @@ void testManualPlay(const std::vector<DemoChart>& charts) {
         CHECK(result.maxCombo == total, "manual AP max combo: " + demo.entry.id);
         CHECK(result.miss == 0 && result.bad == 0 && result.good == 0, "no misses in manual AP: " + demo.entry.id);
     }
+    CHECK(ran == 3, "manual play exercised exactly the 3 original songs: " + std::to_string(ran));
     CHECK(usedSlots[0] && usedSlots[1] && usedSlots[2] && usedSlots[3] && usedSlots[4],
         "all five keyboard slots (D/F/J/K/Space) are exercised");
 
+    // Skip / late scenarios use Neon Raster (the only original whose intro tap
+    // is followed by a 0.25 s gap, which makes the "late +100 ms" case
+    // deterministic: the press still targets the intended note -> Good).
+    const DemoChart* neonDemo = nullptr;
+    for (const DemoChart& demo : charts) {
+        if (demo.original && demo.entry.id.find("neon-raster") != std::string::npos) {
+            neonDemo = &demo;
+            break;
+        }
+    }
+    if (neonDemo == nullptr) {
+        for (const DemoChart& demo : charts) {
+            if (demo.original) {
+                neonDemo = &demo;
+                break;
+            }
+        }
+    }
+    CHECK(neonDemo != nullptr, "Neon Raster available for the skip/late scenarios");
+    if (neonDemo == nullptr) return;
+
     // Miss exactly one tap: no press -> the note times out as Miss.
     {
-        const DemoChart& demo = charts.front();
+        const DemoChart& demo = *neonDemo;
         const rb::Chart& chart = demo.chart;
         ScriptOptions options;
         options.skipNote = 0;
@@ -495,7 +603,7 @@ void testManualPlay(const std::vector<DemoChart>& charts) {
 
     // Late tap (+100 ms) -> Good, not Perfect, but still full combo.
     {
-        const DemoChart& demo = charts.front();
+        const DemoChart& demo = *neonDemo;
         const rb::Chart& chart = demo.chart;
         ScriptOptions options;
         options.lateNote = 0;
@@ -558,7 +666,7 @@ bool hasImportingLeftovers(const fs::path& userChartsDir) {
     return false;
 }
 
-void testImport(const fs::path& assetsDir, const fs::path& workDir) {
+void testImport(const fs::path& assetsDir, const fs::path& workDir, const DemoSummary& summary) {
     std::printf("[4] community import: folder / .pez / duplicates / corrupt / traversal\n");
     const fs::path userCharts = workDir / "import_user" / "charts";
     fs::remove_all(workDir / "import_user");
@@ -566,10 +674,20 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
     fs::create_directories(userCharts);
 
     rb::ChartLibrary library(userCharts, assetsDir / "charts");
-    CHECK(library.entries().size() == 3, "fresh user library has only the 3 bundled charts");
-    CHECK(library.entries().size() == 3 &&
-              library.entries()[0].readOnly && library.entries()[1].readOnly && library.entries()[2].readOnly,
-        "bundled entries come with readOnly=true");
+    const int base = summary.count;           // dynamic: 3 in a public clone, 3 + community locally
+    const int expectedNotes = summary.neonNotes;
+    const double expectedContentEnd = summary.neonContentEnd;
+    const double expectedAudio = summary.neonAudioDuration;
+    CHECK(expectedNotes > 0 && expectedContentEnd > 10.0 && expectedAudio > 10.0,
+        "import fixtures derived from the bundled Neon Raster entry");
+    CHECK(static_cast<int>(library.entries().size()) == base,
+        "fresh user library exposes exactly the bundled charts: " + std::to_string(library.entries().size()) + " vs " +
+            std::to_string(base));
+    {
+        bool allReadOnly = true;
+        for (const auto& entry : library.entries()) allReadOnly = allReadOnly && entry.readOnly;
+        CHECK(allReadOnly, "bundled entries come with readOnly=true");
+    }
 
     // ---- 4a. Import a loose folder ----------------------------------------
     const fs::path sourceFolder = makeImportFolder(assetsDir, workDir, "import-test-song", "Import Test Song",
@@ -578,7 +696,7 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
     CHECK(folderResult.ok, "importFolder succeeds: " + folderResult.message);
     CHECK(folderResult.entry.has_value(), "importFolder returns the new entry");
     CHECK(!folderResult.renamed, "first import is not renamed");
-    CHECK(library.entries().size() == 4, "folder import adds one entry");
+    CHECK(static_cast<int>(library.entries().size()) == base + 1, "folder import adds one entry");
     CHECK(!library.scanIssues().empty() || library.scanIssues().empty(), "scan issues list readable");
     if (folderResult.entry.has_value()) {
         const rb::LibraryEntry& entry = *folderResult.entry;
@@ -588,22 +706,24 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
         CHECK(entry.meta.artist == "Import Tester", "imported artist kept: " + entry.meta.artist);
         CHECK(entry.meta.charter == "Import Tester", "info.txt charter merged; chart value wins/kept");
         CHECK(entry.formatLabel == "Phigros v3", "imported chart format label");
-        CHECK(entry.totalNotes == 141, "imported chart note count: " + std::to_string(entry.totalNotes));
+        CHECK(entry.totalNotes == expectedNotes, "imported chart note count: " + std::to_string(entry.totalNotes) +
+                                                     " vs " + std::to_string(expectedNotes));
         CHECK(!entry.audioPath.empty() && fs::exists(entry.audioPath), "imported audio exists");
         CHECK(!entry.imagePath.empty() && fs::exists(entry.imagePath), "imported cover exists");
-        CHECK(entry.audioDurationKnown && std::fabs(entry.duration - 36.0) < 0.2, "imported audio duration probed");
+        CHECK(entry.audioDurationKnown && std::fabs(entry.duration - expectedAudio) < 0.3, "imported audio duration probed");
         rb::ChartLoadResult loaded = library.loadChart(entry);
         CHECK(loaded.ok, "imported chart loads: " + loaded.error);
         if (loaded.ok) CHECK(loaded.chart.meta.title == "Import Test Song", "loaded chart title");
     }
-    CHECK(library.entries().size() == 4 && !library.entries()[0].readOnly, "user entries are listed before bundled ones");
+    CHECK(static_cast<int>(library.entries().size()) == base + 1 && !library.entries()[0].readOnly,
+        "user entries are listed before bundled ones");
     CHECK(hasImportingLeftovers(userCharts) == false, "no .importing leftovers after folder import");
 
     // ---- 4b. Import the same folder again -> duplicate gets renamed --------
     rb::ImportResult dupResult = library.importFolder(sourceFolder);
     CHECK(dupResult.ok, "duplicate import succeeds: " + dupResult.message);
     CHECK(dupResult.renamed, "duplicate import is renamed instead of overwriting");
-    CHECK(library.entries().size() == 5, "duplicate import adds a second user entry");
+    CHECK(static_cast<int>(library.entries().size()) == base + 2, "duplicate import adds a second user entry");
     if (folderResult.entry.has_value() && dupResult.entry.has_value()) {
         CHECK(dupResult.entry->id != folderResult.entry->id, "duplicate import gets a distinct id");
         CHECK(dupResult.entry->directory != folderResult.entry->directory, "duplicate import gets a distinct directory");
@@ -623,12 +743,12 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
     rb::ImportResult pezResult = library.importPackage(pezPath);
     CHECK(pezResult.ok, "importPackage(.pez) succeeds: " + pezResult.message);
     CHECK(pezResult.entry.has_value(), "importPackage returns the new entry");
-    CHECK(library.entries().size() == 6, "package import adds one entry");
+    CHECK(static_cast<int>(library.entries().size()) == base + 3, "package import adds one entry");
     if (pezResult.entry.has_value()) {
         const rb::LibraryEntry& entry = *pezResult.entry;
         CHECK(entry.id.rfind("user:", 0) == 0, "package entry has a user: id: " + entry.id);
         CHECK(entry.meta.title == "Import Test Song", "package title: " + entry.meta.title);
-        CHECK(entry.totalNotes == 141, "package note count");
+        CHECK(entry.totalNotes == expectedNotes, "package note count");
         CHECK(!entry.audioPath.empty() && fs::exists(entry.audioPath), "package audio extracted");
         CHECK(!entry.imagePath.empty() && fs::exists(entry.imagePath), "package cover extracted");
         rb::ChartLoadResult loaded = library.loadChart(entry);
@@ -643,7 +763,7 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
     CHECK(!corruptResult.ok, "corrupt package is rejected");
     CHECK(!corruptResult.message.empty(), "corrupt package reports a readable reason: " + corruptResult.message);
     CHECK(!corruptResult.entry.has_value(), "corrupt package returns no entry");
-    CHECK(library.entries().size() == 6, "corrupt package leaves the library unchanged");
+    CHECK(static_cast<int>(library.entries().size()) == base + 3, "corrupt package leaves the library unchanged");
     CHECK(hasImportingLeftovers(userCharts) == false, "no .importing leftovers after corrupt package");
 
     // ---- 4e. Path traversal package ----------------------------------------
@@ -663,7 +783,7 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
         "traversal rejection explains the unsafe path: " + traversalResult.message);
     CHECK(!fs::exists(workDir / "escaped-traversal.txt"), "traversal file not written next to the library");
     CHECK(!fs::exists(workDir / "import_user" / "escaped-traversal.txt"), "traversal file not written in the user dir");
-    CHECK(library.entries().size() == 6, "traversal package leaves the library unchanged");
+    CHECK(static_cast<int>(library.entries().size()) == base + 3, "traversal package leaves the library unchanged");
     CHECK(hasImportingLeftovers(userCharts) == false, "no .importing leftovers after traversal package");
 
     // ---- 4f. Folder with a broken chart JSON --------------------------------
@@ -673,7 +793,7 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
     rb::ImportResult badChartResult = library.importFolder(badChartFolder);
     CHECK(!badChartResult.ok, "folder with a broken chart is rejected");
     CHECK(!badChartResult.message.empty(), "broken chart reports a readable reason: " + badChartResult.message);
-    CHECK(library.entries().size() == 6, "broken chart leaves the library unchanged");
+    CHECK(static_cast<int>(library.entries().size()) == base + 3, "broken chart leaves the library unchanged");
     CHECK(hasImportingLeftovers(userCharts) == false, "no .importing leftovers after broken chart");
 
     // ---- 4g. Chart without audio -------------------------------------------
@@ -686,12 +806,12 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
         const rb::LibraryEntry& entry = *noAudioResult.entry;
         CHECK(entry.audioPath.empty(), "no-audio entry has an empty audioPath (UI disables Start)");
         CHECK(!entry.audioDurationKnown, "no-audio entry reports audioDurationKnown=false");
-        CHECK(std::fabs(entry.duration - 33.75) < 0.3, "no-audio duration falls back to chart content end: " +
+        CHECK(std::fabs(entry.duration - expectedContentEnd) < 0.3, "no-audio duration falls back to chart content end: " +
                                                          std::to_string(entry.duration));
         rb::ChartLoadResult loaded = library.loadChart(entry);
         CHECK(loaded.ok, "no-audio chart still loads: " + loaded.error);
     }
-    CHECK(library.entries().size() == 7, "no-audio import adds one entry");
+    CHECK(static_cast<int>(library.entries().size()) == base + 4, "no-audio import adds one entry");
 
     // ---- 4h. Chart with an undecodable audio file ---------------------------
     const fs::path badAudioFolder = workDir / "import_src" / "bad-audio";
@@ -704,13 +824,13 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
         const rb::LibraryEntry& entry = *badAudioResult.entry;
         CHECK(!entry.audioPath.empty(), "bad-audio entry keeps its audio path");
         CHECK(!entry.audioDurationKnown, "bad-audio entry cannot probe a duration (falls back to content end)");
-        CHECK(entry.duration > 30.0 && entry.duration < 36.0, "bad-audio entry duration falls back to chart end: " +
+        CHECK(std::fabs(entry.duration - expectedContentEnd) < 0.3, "bad-audio entry duration falls back to chart end: " +
                                                                   std::to_string(entry.duration));
     }
 
     // ---- 4i. Final rescan keeps both user and bundled charts in a stable order --
     library.rescan();
-    CHECK(library.entries().size() == 8, "rescan finds 5 user + 3 bundled entries: " +
+    CHECK(static_cast<int>(library.entries().size()) == base + 5, "rescan finds 5 user + all bundled entries: " +
                                              std::to_string(library.entries().size()));
     int userCount = 0, bundledCount = 0;
     bool userFirst = true;
@@ -724,7 +844,7 @@ void testImport(const fs::path& assetsDir, const fs::path& workDir) {
         }
     }
     CHECK(userCount == 5, "5 user entries after imports: " + std::to_string(userCount));
-    CHECK(bundledCount == 3, "3 bundled entries after imports: " + std::to_string(bundledCount));
+    CHECK(bundledCount == base, "all bundled entries still listed after imports: " + std::to_string(bundledCount));
     CHECK(userFirst, "user entries stay before bundled entries after rescan");
     CHECK(library.scanIssues().empty(), "valid imports produce no scan issues");
 }
@@ -741,15 +861,16 @@ int main(int argc, char** argv) {
     fs::remove_all(workDir, ec);
     fs::create_directories(workDir, ec);
 
-    const std::vector<DemoChart> charts = testDemoCharts(assetsDir, workDir);
-    if (charts.size() == 3) {
+    std::vector<DemoChart> charts;
+    const DemoSummary summary = testDemoCharts(assetsDir, workDir, charts);
+    if (summary.originals == 3 && summary.neonNotes > 0) {
         testAutoplay(charts);
         testManualPlay(charts);
     } else {
-        std::printf("  [FAIL] demo charts missing; skipping autoplay/manual tests\n");
+        std::printf("  [FAIL] original demo charts missing; skipping autoplay/manual tests\n");
         ++g_failures;
     }
-    testImport(assetsDir, workDir);
+    testImport(assetsDir, workDir, summary);
 
     std::printf("\n%d assertions, %d failures\n", g_checks, g_failures);
     std::printf("%s\n", g_failures == 0 ? "INTEGRATION TESTS PASSED" : "INTEGRATION TESTS FAILED");

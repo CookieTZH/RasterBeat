@@ -6,7 +6,7 @@
 >
 > 对应代码 `src/`、`CMakeLists.txt`
 
-本文说明当前可运行构建的分层结构、一次游玩的完整数据流，以及音频时钟、判定、渲染与导入之间的边界；不讲具体操作，操作见[主指引](../guide.md)。
+本文说明当前可运行构建的分层结构、选歌与一次游玩的完整数据流，以及音频时钟、判定、渲染与导入之间的边界；不讲具体操作，操作见[主指引](../guide.md)与[选歌界面指引](../guides/song-select-guide.md)。
 
 ## 分层与边界
 
@@ -18,7 +18,8 @@ main.cpp / app/*          窗口、事件循环、页面、输入屏蔽、截图
         ├── chart/*       Chart 模型、官方/RPE 解析、ChartLibrary（扫描/导入/元数据）
         ├── audio/*       AudioEngine：SDL3 音频回调 + miniaudio 解码 + 音频主时钟
         ├── game/*        GameSession：确定性判定、Hold、自动事件队列、计分
-        ├── render/*      OpenGL 3.3 批处理渲染器、字体/图标图集、纹理、截图
+        ├── phigros/*     Phigros 风格选歌：目录/成绩/布局/输入/预览/转场/绘制
+        ├── render/*      OpenGL 3.3 批处理渲染器、字体/图标图集、纹理、截图、斜切/多边形原语
         ├── ui/*          Fluent 3 主题、动效与即时模式控件
         ├── platform/*    SDL 窗口 + GL 上下文、DWM、图标、Mesa 软渲染适配
         └── respack/*     社区资源包（Phira / prpr 格式）解析与图集几何
@@ -30,10 +31,31 @@ main.cpp / app/*          窗口、事件循环、页面、输入屏蔽、截图
 | `src/chart` | 读取官方 v1/v3、RPE/PEZ，统一模型与 `floorPosition`；扫描曲库、导入文件夹/`.pez` | 绘制、播放、评分 |
 | `src/audio` | 解码 OGG/MP3/WAV/FLAC，输出 48 kHz 双声道 F32；由 SDL 消费帧推导 `songTime` | 判定、音符匹配、UI |
 | `src/game` | 判定窗口、Slot 绑定、Hold 尾判、Drag 自动、autoplay、计分与 AP/FC | 读时钟、读音频设备、绘制 |
-| `src/render` | 单着色器批处理 2D 图形、SDF 圆角/阴影/描边、文本与图标、模糊封面、PNG 截图 | 业务状态、页面布局 |
+| `src/phigros` | 选歌目录/四难度定数、排序与查询、成绩 `records.json`、15s 预览音频、布局与命中区、2s 转场、选歌屏绘制；不自带窗口/GL 上下文 | 谱面解析、判定、游玩 HUD、Fluent 页面 |
+| `src/render` | 单着色器批处理 2D 图形、SDF 圆角/阴影/描边、文本与图标、模糊封面、PNG 截图；斜切平行四边形/正放图片裁切/凸多边形与渐变（`Parallelogram`、`fillSkewedRect`、`drawSkewedImage`、`fillTriangleGradient`） | 业务状态、页面布局 |
 | `src/ui` | 深/浅主题 token、控件、滚动裁剪、弹层/Toast、Windows 11 动效 | 游戏 HUD（由 `app` 直接画） |
 | `src/platform` | Win32 HWND/DWM、窗口图标、ShellExecute、系统偏好、Mesa llvmpipe 自动配置 | 具体页面 |
 | `src/respack` | `info.yml` 容错解析、包扫描、hit_fx/hold 图集 UV 与参数 | 资源包版权判断、贴图渲染 |
+
+## 选歌与导航
+
+默认启动页是 `Page::SongSelect`（`src/app/SongSelectPage.cpp` 接线 `rb::phigros::SongSelectScreen`）；Fluent 3 的谱面库/设置/关于仍由 `src/app/Pages.cpp` 与 `src/ui` 绘制，两套视觉通过页面切换共存。`src/phi/` 的 Phira 线契约仍未接入构建，与选歌页无关。
+
+```text
+ChartLibrary.entries() ──► phigros::Catalog（info 扩展键/回退定数/排序）
+                                  │
+Input(鼠标/滚轮/Esc/Enter) ──► SongSelectScreen.update() ──► Action
+                                  │                           ├─ Back      → Fluent 谱面库
+                                  │                           ├─ Settings  → Fluent 设置
+                                  │                           └─ Play（2s 转场后）→ App.startPlay(return=SongSelect, difficulty)
+                                  ├─ 预览音频：模块自带 AudioEngine，SliceAudioStart + 15s 循环 + 1s 淡入淡出
+                                  └─ 成绩：<pref>/records.json（非自动演示结算写；自动演示不写）
+```
+
+- **返回流**：从选歌进入游玩时 `playReturn_ = SongSelect`，暂停/结算返回按钮显示“返回选歌”；返回后 `reloadRecords()` 并保持选中曲目/难度。从 Fluent 谱面库卡片开始游玩仍返回曲库；`Esc` 在选歌页回 Fluent 谱面库。
+- **四难度**：每个 `LibraryEntry` 生成一个 `SongItem`，含 EZ/HD/IN/AT 定数（显式 `EZRanking/HDRanking/INRanking/ATRanking` 或从 `Level` 回退）。当前一个条目只有一张可玩谱面，四难度共用；成绩按 `songId + difficulty` 分键保存。`--song/--difficulty/--sort/--demo-records` 由 App 解析后调用模块 API；`--demo-records` 只装内存 overlay，不写盘。
+- **选歌绘图**：左侧半透明斜带、选中行黑条、难度白块、底部详情条/白块、开始/返回按钮均为 `Parallelogram` 纯色填充；右侧曲绘用 `drawSkewedImage`（图片正放、按斜形裁切）；图标行/光束为自绘线条 + `fillTriangleGradient`；全屏背景用 `blurTexture` + 0.42 黑色 veil 与 0.3s 交叉淡入；图标深色衬底与署名投影用于亮色曲绘可读性（偏差见规格实现说明）。
+- **社区演示曲**：`assets/charts/community-*` 由 `ChartLibrary` 作为 bundled 条目加载（排在原创前），已 `.gitignore`；公开 clone 只有 3 首原创，选歌模块按实际条目数自适应（3–9 首）。
 
 ## 一次游玩的完整数据流
 
@@ -91,8 +113,10 @@ App 帧循环（每个 SDL 事件循环帧）
 ## 渲染与界面
 
 - **Renderer**：单个 GLSL 330 着色器 + 批处理顶点；SDF 圆角矩形、渐变、描边、阴影、旋转、圆环、线条；`ImageOptions.fit`（Stretch / Cover / Contain）与 `source` 归一化子矩形支持封面、资源包图集帧；纹理 RAII；`blurTexture` 以 CPU 降采样 + 高斯生成环境背景；`saveScreenshot` 在 `endFrame` 后、`present` 前读出 PNG。
-- **字体**：stb_truetype 动态字形图集；文本 Regular / SemiBold / Bold 与图标分别回退 Windows 系统字体（Segoe UI、Microsoft YaHei、Segoe MDL2 Assets 等）；缺失字体时文字跳过、图标占位，不画豆腐块，不崩溃。
+- **斜切与多边形（T6）**：`Parallelogram{x,y,w,h,bottomShift}` 上边锚定；`bottomShift<0` 为 CSS `skewX(-15°)`（顶边右移/底边左移）。`fillParallelogram/fillSkewedRect` 抗锯齿纯色填充；`drawParallelogramImage/drawSkewedImage` 让图片 UV/四边形保持正放、仅用斜形 mask 裁切（大曲绘、头像、图标衬底）；`fillTriangle/fillConvexPolygon` 与渐变版本用于光束与装饰；AA 由 `dFdx/dFdy` 归一化到 1 屏幕像素。每个斜切图/多边形独立 draw call，数量级几十。`render_smoke --skew-demo` 的 40 项像素断言覆盖斜向、裁切、tint/alpha/source、渐变与占位。
+- **字体**：stb_truetype 动态字形图集；文本 Regular / SemiBold / Bold 与图标分别回退 Windows 系统字体（Segoe UI、Microsoft YaHei、Segoe MDL2 Assets 等）；缺失字体时文字跳过、图标占位，不画豆腐块，不崩溃。选歌页沿用系统字体，未打包 Exo / 思源黑体 / Saira。
 - **Fluent 3 与动效**：主题 token 位于 `src/ui/Theme.*`；动效数值集中在 `src/core/Motion.hpp`：Direct Entrance `(0,0,0,1)` 167/250/333 ms、Existing Elements `(0.55,0.55,0,1)`、Gentle Exit `(1,0,1,1)` 167 ms、Fade linear 83 ms、Strong Entrance 三关键帧、WinUI 250/167/83 ms。`reduceMotion` 将时长压到 0。
+- **选歌页**：默认全屏、无 Fluent 侧栏；`src/phigros/Layout.cpp` 以 1440×780 为基准做响应式（右侧按高度缩放并限制不与左列表重叠；1280×800/1920×1080 已验证）；150ms 入场黑幕、0.3s 背景/难度淡入淡出、0.3s 玩家条折叠、2s 斜切黑幕（`cubic-bezier(0.52,0.28,0.04,0.98)` 近似）；`--screenshot` 用 `skipIntro()` + 禁用预览取稳态。
 - **玩法 HUD**：保持 Phigros 区域——左上暂停、顶部居中连击、右上 7 位分数、顶部进度条、中央判定线/音符；这些由 `src/app` 直接用 Renderer 绘制，其余界面用 `src/ui` 控件。
 - **窗口**：`platform::createAppWindow` 建立 OpenGL 3.3 Core 上下文；DWM 深色标题栏/圆角/Mica 为尽力而为；本机为虚拟 GPU 时仅有 GDI Generic 1.1，`configureMesaSoftGL()` 在 exe 旁检测 `opengl32.dll` 并启用 `GALLIUM_DRIVER=llvmpipe`。Mesa 下 `SDL_DestroyWindow` 会挂起，应用与冒烟程序均采用 `shutdown → flush → std::_Exit(rc)` 快速退出。
 
@@ -100,13 +124,15 @@ App 帧循环（每个 SDL 事件循环帧）
 
 ## 曲库与导入
 
-`ChartLibrary` 构造时扫描用户库（`<pref>/charts`）与附带只读库（`<exe>/assets/charts`），返回 `LibraryEntry` 列表与 `scanIssues`。条目 ID 为 `user:<相对目录>` 或 `bundled:<相对目录>`，用户库在前、附带库在后，各自按 ID 排序。
+`ChartLibrary` 构造时扫描用户库（`<pref>/charts`）与附带只读库（`<exe>/assets/charts`），返回 `LibraryEntry` 列表与 `scanIssues`。条目 ID 为 `user:<相对目录>` 或 `bundled:<相对目录>`，用户库在前、附带库在后，各自按 ID 排序。本地附带库有 9 个目录（`community-01..06` 社区曲 + 3 首原创）；社区目录被 `.gitignore`，公开 clone 只有 3 首原创；测试按实际条目数动态断言。
+
+`probeMp3` 读取带大 ID3v2 标签的 MP3 时，会先跳过标签再在 128 KiB 窗口内探测首帧；`city-of-ashes`（1.49 MB 内嵌封面）与 `babaroque`（约 300 KB）因此能得到真实音频时长（146.18s / 149.19s）并标记 `audioDurationKnown=1`，不再回退为 `contentEnd`。
 
 导入流程：`importFolder` 复制到 `.importing-*` 临时目录；`importPackage` 解压 `.pez` / `.zip` 到临时目录并定位谱面包；验证成功后再改名为唯一目录（重名自动追加后缀），失败清理临时目录。扫描/导入跳过隐藏目录、符号链接与 `.importing*`；单文件默认上限 256 MiB、总量 1 GiB、条目 4096。安全细节见[谱面格式参考](../reference/chart-format.md)。
 
 ## 资源包
 
-`src/respack` 是独立于渲染的业务层：解析 `info.yml`、扫描 `presets` 目录、计算 hit_fx / hold 图集 UV 与判定色；不依赖 SDL/OpenGL。资源包放在 `assets/presets`（自 v0.1.0dev3 起随仓库与发行包分发）或用户 `respacks/`；具体行为与署名/来源说明见[资源包指南](../guides/resource-pack-guide.md)与 `assets/NOTICE-来源与许可.md`。
+`src/respack` 是独立于渲染的业务层：解析 `info.yml`、扫描 `presets` 目录、计算 hit_fx / hold 图集 UV 与判定色；不依赖 SDL/OpenGL。5 套社区资源包自 v0.1.0dev3 起随仓库与 dev 发行包分发（`assets/presets/`，`.gitignore` 排除规则已移除，版权归作者、保留署名与来源），也可放在用户 `respacks/`；具体行为与版权边界见[资源包指南](../guides/resource-pack-guide.md)与 `assets/NOTICE-来源与许可.md`。社区演示曲 `assets/charts/community-*` 仍只保留在本地/U 盘备份。
 
 ## 构建与测试
 
@@ -117,29 +143,36 @@ App 帧循环（每个 SDL 事件循环帧）
 | `chart_tests` | 官方/RPE 解析、floorPosition、info、ChartLibrary 扫描/导入/安全 | 无 SDL / 无 GUI |
 | `game_tests` | 判定窗口、Hold、Drag、autoplay、指针、确定性与计分 | 无 SDL / 无时钟 |
 | `audio_smoke` | WAV/MP3/OGG/FLAC 解码、真实设备时钟、暂停/恢复/停止、静音回退 | SDL 音频（设备可选） |
-| `render_smoke` | 渲染器/控件自测（25 项）与 4 张烟雾截图 | SDL + OpenGL（Mesa 可） |
+| `render_smoke` | 渲染器/控件自测（25 项）、4 张烟雾截图与 `--skew-demo` 40 项斜切像素断言 | SDL + OpenGL（Mesa 可） |
+| `phigros_select_smoke` | 选歌模块自测（296 checks）：Catalog/Records/预览窗口/布局/交互/转场/真实音频/截图 14 张 | SDL + OpenGL + 音频（Mesa 可） |
 | `respack_tests` | info.yml 解析、图集几何、真实预设（可选） | 无 |
-| `integration_tests` | 演示谱扫描、autoplay AP、DFJK/Space 模拟、导入/坏包/穿越、重名 | 无 GUI |
+| `integration_tests` | 曲库动态条目（公开 3 首 / 本地 9 首）、原创建模 autoplay AP、DFJK/Space 模拟、导入/坏包/穿越、重名；社区曲只验证可加载，不跑长时 autoplay | 无 GUI |
 
-失败处理：导出/导入失败返回可读错误并在 UI 显示 Toast；音频设备不可用时 `AudioEngine::init()` 失败并由 App 提示，不进入无时钟假游玩；GL 版本不足时窗口创建失败并给出 Mesa 提示；损坏设置回退默认值。
+失败处理：导出/导入失败返回可读错误并在 UI 显示 Toast；音频设备不可用时 `AudioEngine::init()` 失败并由 App 提示，不进入无时钟假游玩（选歌页预览则静默降级）；GL 版本不足时窗口创建失败并给出 Mesa 提示；损坏设置/成绩回退默认值并保留原文件。
 
 ## 测试点与已知限制
 
 - [ ] 判定边界（±80/±160/±180/超时）、Hold 提前松手、autoplay、分块确定性由 `game_tests` 覆盖。
 - [ ] 官方/RPE 字段、导入安全、路径穿越、重名与限制由 `chart_tests` 覆盖。
-- [ ] 导入会话、指针和弦、Space 槽位与全曲 AP 由 `integration_tests` 覆盖。
-- [ ] 真实 GPU 驱动、非 100% DPI、长时间游玩与多显示器未在当前虚拟机验证；当前验证使用 Mesa llvmpipe。
-- [ ] 节点式玩法编辑器、Lua 扩展、谱面编辑器与打包尚未实现，不在本架构范围内。
+- [ ] 导入会话、指针和弦、Space 槽位与全曲 AP 由 `integration_tests` 覆盖；社区曲扫描/可加载在本地 9 首环境验证，公开 3 首环境通过动态断言。
+- [x] 选歌目录/记录/预览窗口/布局/交互/转场/真实音频/14 张截图由 `phigros_select_smoke` 覆盖；斜切/裁切/多边形由 `render_smoke --skew-demo` 覆盖。
+- [ ] 真实 GPU 驱动、非 100% DPI、长时间游玩与多显示器未在当前虚拟机验证；当前验证使用 Mesa llvmpipe。选歌页触摸滑动未实现。
+- [ ] 四难度共用同一可玩谱面；一目录多谱面的独立难度映射未实现；玩家名/rks 固定、无个人资料页与点击音效。
+- [ ] 节点式玩法编辑器、Lua 扩展、谱面编辑器与打包尚未实现，不在本架构范围内；`src/phi/` 的 Phira 线仍是下一阶段契约。
 
 ## 变更记录
 
 | 日期 | 版本 | 修改内容 | 作者 |
 | :--- | :--- | :--- | :--- |
 | 2026-12-16 | v0.1.0-dev | 首版；记录模块边界、音频主时钟、判定、渲染与导入 | lead |
+| 2026-12-17 | v0.1.0-dev.2 | 新增 `src/phigros` 选歌流程、默认页/返回流、斜切渲染原语、成绩与预览、社区演示曲与 `probeMp3`；测试增 `phigros_select_smoke` | lead |
+| 2026-12-18 | v0.1.0dev3 | 合并选歌页架构说明；资源包改为随仓库/发行包分发；同步修复批次（Hold 判定/暂停、贴图缓存、音频状态、资源包/曲库安全） | lead |
 
 ## 相关文档
 
 - [主指引](../guide.md)
+- [选歌界面指引](../guides/song-select-guide.md)
+- [Phigros 风格选歌界面规格](../reference/phigros-web-ui-spec.md)
 - [谱面格式参考](../reference/chart-format.md)
 - [音频时钟决策记录](../adr/0001-audio-clock-source.md)
 - [资源包指南](../guides/resource-pack-guide.md)

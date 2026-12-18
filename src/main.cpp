@@ -155,13 +155,43 @@ bool parseCli(const std::vector<std::string>& args, rb::app::CliOptions& out, st
         } else if (key == "--page") {
             if (!needValue(i, arg, value)) return false;
             out.page = lowerAscii(value);
-            if (out.page != "library" && out.page != "settings" && out.page != "about" && out.page != "game") {
-                error = "--page 只支持 library | settings | about | game";
+            if (out.page == "phigros") out.page = "select";  // legacy alias
+            if (out.page != "select" && out.page != "library" && out.page != "settings" && out.page != "about" &&
+                out.page != "game") {
+                error = "--page 只支持 select（别名 phigros）| library | settings | about | game";
                 return false;
             }
         } else if (key == "--chart") {
             if (!needValue(i, arg, value)) return false;
             out.chart = value;
+        } else if (key == "--song") {
+            if (!needValue(i, arg, value)) return false;
+            out.song = value;
+        } else if (key == "--difficulty") {
+            if (!needValue(i, arg, value)) return false;
+            const std::string diff = lowerAscii(value);
+            if (diff == "ez" || diff == "0") out.difficulty = 0;
+            else if (diff == "hd" || diff == "1") out.difficulty = 1;
+            else if (diff == "in" || diff == "2") out.difficulty = 2;
+            else if (diff == "at" || diff == "3") out.difficulty = 3;
+            else {
+                error = "--difficulty 只支持 ez | hd | in | at";
+                return false;
+            }
+        } else if (key == "--sort") {
+            if (!needValue(i, arg, value)) return false;
+            const std::string sort = lowerAscii(value);
+            if (sort == "default" || sort == "0") out.sort = 0;
+            else if (sort == "difficulty" || sort == "1") out.sort = 1;
+            else if (sort == "name" || sort == "2") out.sort = 2;
+            else {
+                error = "--sort 只支持 default | difficulty | name";
+                return false;
+            }
+        } else if (key == "--demo-records") {
+            out.demoRecords = true;
+        } else if (key == "--select-flow-test") {
+            out.selectFlowTest = true;
         } else if (key == "--at") {
             if (!needValue(i, arg, value)) return false;
             if (!parseDouble(value, out.at) || out.at < 0.0) {
@@ -256,10 +286,20 @@ std::string usageText() {
         "  --pack <id>                本次运行使用指定资源包（不写入设置；截图/演示用）\n"
         "  --width <px> --height <px> 窗口逻辑尺寸（默认 1280x800；最小 1120x700）\n"
         "\n"
+        "选歌页（Phigros 风格，默认启动页）：\n"
+        "  --song <子串>              进入选歌页时选中的曲目（匹配曲名或 id；默认曲库第一首）\n"
+        "  --difficulty <ez|hd|in|at> 选歌页当前难度（默认 ez）\n"
+        "  --sort <default|difficulty|name>  选歌页排序方式（默认 default = 曲库顺序）\n"
+        "  --demo-records             选歌页写入演示成绩（截图/验收用，仅内存，不写 records.json）\n"
+        "\n"
+        "调试/验收：\n"
+        "  --select-flow-test         无 UI 输入跑通选歌页→游玩→结算→记录→返回选歌（配 --song/--difficulty；\n"
+        "                             加 --autoplay 时验证自动演示不写记录）；需配合 --user-dir 隔离曲库/记录\n"
+        "\n"
         "截图（无头渲染固定画面后退出 0；失败退出非 0 并写日志）：\n"
         "  --screenshot <png>         输出 PNG 路径\n"
-        "  --page <library|settings|about|game>   目标页面（默认 library）\n"
-        "  --theme <dark|light>       覆盖主题（不写入设置）\n"
+        "  --page <select|library|settings|about|game>   目标页面（默认 select；phigros 为 select 的别名）\n"
+        "  --theme <dark|light>       覆盖主题（不写入设置；选歌页固定黑白风格）\n"
         "  --chart <子串>             游玩截图所用谱面（匹配标题或 id；默认第一首）\n"
         "  --at <秒>                  游玩截图对应的歌曲时间（默认 17.1）\n"
         "  --overlay <none|pause|result>  游玩截图叠加层\n"
@@ -270,6 +310,8 @@ std::string usageText() {
         "  --autoplay-run-limit <秒>  超时保护（默认 90 秒）\n"
         "\n"
         "示例：\n"
+        "  rasterbeat.exe --screenshot build/screenshots/songselect.png\n"
+        "  rasterbeat.exe --song \"Glass Current\" --difficulty in --demo-records --screenshot build/screenshots/songselect-in.png\n"
         "  rasterbeat.exe --page library --screenshot build/screenshots/library-dark.png\n"
         "  rasterbeat.exe --page game --chart \"Neon Raster\" --at 17.1 --autoplay --screenshot build/screenshots/game.png\n"
         "  rasterbeat.exe --page game --chart \"Neon Raster\" --at 17.1 --autoplay --pack relics-of-stars --screenshot build/screenshots/game-pack.png\n"

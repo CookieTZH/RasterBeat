@@ -265,8 +265,9 @@ foreach ($rel in $dstHashes.Keys) { $lines += ("  {0}  {1}" -f $dstHashes[$rel],
 $lines += ''
 $lines += 'Notes:'
 $lines += '  - assets/presets/ contains local-only community resource packs; not committed to git.'
+$lines += '  - assets/charts/community-*/ contains the 6 local-only Phira community demo charts (see each SOURCE.md); not committed to git; not licensed for redistribution.'
 $lines += '  - build/ contains Mesa llvmpipe DLLs for the VM used during development; delete them to use a hardware GL driver.'
-$lines += '  - User data (settings, imported charts) lives in %APPDATA%\CookieTZH\RasterBeat and is not part of this backup.'
+$lines += '  - User data (settings, records.json, imported charts, user respacks) lives in %APPDATA%\CookieTZH\RasterBeat and is not part of this backup.'
 Set-Content -LiteralPath $manifest -Value $lines -Encoding UTF8
 
 Write-Host ''

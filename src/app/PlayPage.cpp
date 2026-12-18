@@ -562,6 +562,9 @@ void App::drawPauseDialog(double /*now*/) {
     if (!playLevel_.empty()) sub += (sub.empty() ? "" : " · ") + playLevel_;
     if (playAutoplay_) sub += (sub.empty() ? "" : " · ") + std::string("自动演示");
     const Color accent = playAccent_;
+    // Pause / result return label follows where the round was launched from.
+    const bool returnToSelect = (playReturn_ == PlayReturn::SongSelect);
+    const std::string exitLabel = returnToSelect ? "返回选歌" : "返回谱面库";
 
     ui::DialogOptions options;
     options.radius = 18.0f;
@@ -599,8 +602,9 @@ void App::drawPauseDialog(double /*now*/) {
                 ButtonOptions{.variant = ButtonVariant::Secondary, .icon = Icon::Restart, .radius = 10.0f})) {
             restartPlay();
         }
-        if (ui_.button("pause.exit", {bx + halfW + 10.0f, dlg.y + 242.0f, halfW, 42.0f}, "返回谱面库",
-                ButtonOptions{.variant = ButtonVariant::Secondary, .icon = Icon::Back, .radius = 10.0f})) {
+        if (ui_.button("pause.exit", {bx + halfW + 10.0f, dlg.y + 242.0f, halfW, 42.0f}, exitLabel,
+                ButtonOptions{.variant = ButtonVariant::Secondary,
+                    .icon = returnToSelect ? Icon::MusicNote : Icon::Back, .radius = 10.0f})) {
             exitPlay();
         }
         renderer_.drawText("按 Esc 继续", cx, dlg.y + 302.0f,
@@ -623,6 +627,8 @@ void App::drawResultDialog(double /*now*/) {
 
     // Snapshot the result: the buttons below restart / leave the play page.
     const PlayResult result = finalResult_;
+    const bool returnToSelect = (playReturn_ == PlayReturn::SongSelect);
+    const std::string exitLabel = returnToSelect ? "返回选歌" : "返回谱面库";
     const std::string title = playTitle_;
     std::string sub = playArtist_;
     if (!playLevel_.empty()) sub += (sub.empty() ? "" : " · ") + playLevel_;
@@ -730,9 +736,10 @@ void App::drawResultDialog(double /*now*/) {
                     .iconSize = 18.0f, .fontSize = 15.0f})) {
             restartPlay();
         }
-        if (ui_.button("result.exit", {btnX + btnW + 10.0f, btnY, btnW, 44.0f}, "返回谱面库",
-                ButtonOptions{.variant = ButtonVariant::Secondary, .icon = Icon::Back, .radius = 10.0f,
-                    .iconSize = 18.0f, .fontSize = 15.0f})) {
+        if (ui_.button("result.exit", {btnX + btnW + 10.0f, btnY, btnW, 44.0f}, exitLabel,
+                ButtonOptions{.variant = ButtonVariant::Secondary,
+                    .icon = returnToSelect ? Icon::MusicNote : Icon::Back, .radius = 10.0f, .iconSize = 18.0f,
+                    .fontSize = 15.0f})) {
             exitPlay();
         }
     }, options);

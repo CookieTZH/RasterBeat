@@ -1,8 +1,13 @@
 Name: Neon Raster
 Composer: RasterBeat Synth Lab
-Illustrator: RasterBeat Synth Lab
+Illustrator: RasterBeat Visual Lab
 Charter: RasterBeat
 Level: IN Lv.11
 Audio: audio.ogg
 Image: cover.png
 Chart: chart.json
+EZRanking: 4
+HDRanking: 7
+INRanking: 11
+ATRanking: 12
+SliceAudioStart: 8.0

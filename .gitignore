@@ -28,5 +28,16 @@ CMakeUserPresets.json
 # assets/presets/README.md). RasterBeat also still runs without them (built-in
 # Fluent drawing); users may drop packs into <prefs>/respacks locally.
 
+# Community demo charts (Phira community works) are kept local / in the USB
+# backup only; they are not redistributed through the public git repository.
+# (Community resource packs under assets/presets/ are different: tracked since
+# v0.1.0dev3; see assets/NOTICE-来源与许可.md.)
+/assets/charts/community-*/
+
+# Local-only chart validation fixtures (Phigros / Phira chart+audio+cover
+# assets used to validate parsers and autoplay). Kept in the USB backup, not
+# redistributed through the public git repository.
+/tests/media/
+
 # Manifest written into a USB backup copy by scripts/backup-usb.ps1.
 /backup-manifest.txt

@@ -53,6 +53,8 @@ bool load(std::string* error) {
     RB_LOAD(UseProgram, "glUseProgram");
     RB_LOAD(GetUniformLocation, "glGetUniformLocation");
     RB_LOAD(Uniform1i, "glUniform1i");
+    RB_LOAD(Uniform3fv, "glUniform3fv");
+    RB_LOAD(Uniform4f, "glUniform4f");
     RB_LOAD(GenVertexArrays, "glGenVertexArrays");
     RB_LOAD(BindVertexArray, "glBindVertexArray");
     RB_LOAD(DeleteVertexArrays, "glDeleteVertexArrays");

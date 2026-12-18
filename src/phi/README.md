@@ -17,7 +17,7 @@
 
 ## 为什么当前没有接入
 
-- 规格要求替换现有 Fluent 3 UI 层；当前 v0.1.0-dev 交付的里程碑已验证 Fluent 3 桌面界面，替换属于下一阶段。
+- 规格要求替换现有 Fluent 3 UI 层；当前 v0.1.0dev3 已交付 Fluent 3 桌面界面与默认 Phigros 风格选歌页（`src/phigros/`，独立于本契约线），本规格的全屏 Phira 场景栈替换属于下一阶段；UI 演进方向见 [UI 大调整方案](../../doc/dev/ui-overhaul-plan.md)。
 - P0 之前还需要渲染器补齐：任意多边形填充、仿射斜切、离屏渲染目标、多边形/扇形裁剪、字体槽；当前渲染器只覆盖 `src/render/Renderer.hpp` 所列能力。
 - 实施顺序见规格 §5.5 的 P0–P5；建议先补渲染器，再按 `PhiUnits → PhiStyle → PhiScene → PhiWidgets → 主流程界面 → 玩法 → 结算 → 周边界面` 推进。
 - 版权：Phira 为 GPL-3.0，其图标、评级图、音符贴图、字体不得直接拷入；接口只列素材清单，素材需自行绘制或使用已授权资源。

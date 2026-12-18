@@ -53,6 +53,9 @@ file(GLOB_RECURSE RB_PLATFORM_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
 file(GLOB_RECURSE RB_APP_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.cpp)
 # Community resource-pack support (info.yml / hit_fx / hold atlas parsing).
 file(GLOB_RECURSE RB_RESPKG_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/respack/*.cpp)
+# Phigros-style song-select module (Catalog / Records / SongSelectScreen). The
+# sources appear in T7; the App wiring lands in T9B (rasterbeat + smoke below).
+file(GLOB_RECURSE RB_PHIGROS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/phigros/*.cpp)
 file(GLOB_RECURSE RB_PLATFORM_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/*.hpp)
 
 set(RB_MINIZ_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz/miniz.c)
@@ -90,6 +93,7 @@ set(RB_APP_TARGET_SOURCES
     ${RB_UI_SOURCES}
     ${RB_PLATFORM_SOURCES}
     ${RB_RESPKG_SOURCES}
+    ${RB_PHIGROS_SOURCES}
     ${RB_MINIZ_SOURCE}
     ${CMAKE_CURRENT_SOURCE_DIR}/resources/app.rc
 )
@@ -221,6 +225,29 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/render_smoke.cpp)
     )
 endif()
 
+# T7: Phigros-style song-select module smoke test. The module owns its own
+# preview AudioEngine, so audio sources are linked; screenshots go to
+# build_tools/phigros-shots/ (ignored, not part of the backup).
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/phigros_select_smoke.cpp)
+    add_executable(phigros_select_smoke
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/phigros_select_smoke.cpp
+        ${RB_PHIGROS_SOURCES}
+        ${RB_RENDER_SOURCES}
+        ${RB_UI_SOURCES}
+        ${RB_PLATFORM_SOURCES}
+        ${RB_CHART_SOURCES}
+        ${RB_AUDIO_SOURCES}
+        ${RB_MINIZ_SOURCE}
+    )
+    target_include_directories(phigros_select_smoke PRIVATE ${RB_INCLUDE_DIRS})
+    target_link_libraries(phigros_select_smoke PRIVATE ${RB_WIN_LIBS})
+    rb_register_test(phigros_select_smoke
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        TIMEOUT 180
+        ARGS --out ${CMAKE_CURRENT_SOURCE_DIR}/build_tools/phigros-shots
+    )
+endif()
+
 # T5: community resource pack parsing (info.yml, hit_fx / hold atlas UVs,
 # presets scan). Synthetic self-test; pass a presets directory as argv[1] to
 # also exercise real packs (not bundled with the repository).
@@ -268,3 +295,4 @@ message(STATUS "RasterBeat: ui=${RB_UI_SOURCES}")
 message(STATUS "RasterBeat: platform=${RB_PLATFORM_SOURCES}")
 message(STATUS "RasterBeat: app=${RB_APP_SOURCES}")
 message(STATUS "RasterBeat: respack=${RB_RESPKG_SOURCES}")
+message(STATUS "RasterBeat: phigros=${RB_PHIGROS_SOURCES}")

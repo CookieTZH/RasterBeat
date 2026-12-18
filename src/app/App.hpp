@@ -1,13 +1,15 @@
 #pragma once
 
-// RasterBeat application: window + Fluent 3 UI pages (library / settings /
-// about / play), the play session driven by the audio master clock, community
-// chart import and the headless screenshot / autoplay-run verification modes.
+// RasterBeat application: window + pages (Phigros-style song select, Fluent 3
+// library / settings / about, play), the play session driven by the audio
+// master clock, community chart import and the headless screenshot /
+// autoplay-run verification modes.
 
 #include "app/Settings.hpp"
 #include "audio/AudioEngine.hpp"
 #include "chart/Library.hpp"
 #include "game/GameSession.hpp"
+#include "phigros/SongSelectScreen.hpp"
 #include "platform/PlatformWin.hpp"
 #include "render/Renderer.hpp"
 #include "respack/ResourcePack.hpp"
@@ -35,9 +37,15 @@ struct CliOptions {
     bool screenshot = false;
     std::string screenshotPath;
 
-    std::string page = "library";  // library | settings | about | game
-    std::string chart;             // substring to pick the chart (title or id)
-    double at = 17.1;              // song time for game screenshots
+    // Default page is the Phigros-style song select ("select"); the Fluent
+    // library / settings / about / game pages stay reachable via --page.
+    std::string page = "select";  // select | library | settings | about | game
+    std::string chart;            // substring to pick the chart for --page game (title or id)
+    std::string song;             // substring to pick the selected song on the select page (title or id)
+    int difficulty = 0;           // select-page difficulty: 0=EZ 1=HD 2=IN 3=AT
+    int sort = 0;                 // select-page sort mode: 0=default 1=difficulty 2=name
+    bool demoRecords = false;     // seed demo records on the select page (screenshots/tests)
+    double at = 17.1;             // song time for game screenshots
     bool atGiven = false;
     std::string overlay = "none";  // none | pause | result
     std::string theme;             // dark | light (overrides settings, not saved)
@@ -52,6 +60,11 @@ struct CliOptions {
     std::string pack;                  // --pack <id> (resource pack override for this run, not saved)
     bool autoplayRun = false;          // full autoplay playthrough, then exit
     double autoplayRunLimit = 90.0;    // safety timeout in seconds
+    // Debug/acceptance: end-to-end song-select flow without UI input: select page
+    // -> play the selected song/difficulty -> result -> record hook -> back to the
+    // select page (selection + difficulty preserved) -> exit. With --autoplay the
+    // round is an autoplay demo, which must NOT write a record.
+    bool selectFlowTest = false;
 };
 
 struct AppOptions {
@@ -60,8 +73,12 @@ struct AppOptions {
     std::filesystem::path sourceDir;  // repository root, compiled-in fallback
 };
 
-enum class Page { Library, Settings, About, Play };
+enum class Page { SongSelect, Library, Settings, About, Play };
 enum class Overlay { None, Pause, Result };
+
+// Where the play page returns to when the player exits / finishes: the song
+// select screen when launched from there, otherwise the Fluent library.
+enum class PlayReturn { Library, SongSelect };
 
 // Entry point: initializes SDL, runs the requested mode, tears everything down.
 // Returns the process exit code (0 = success).
@@ -105,6 +122,7 @@ private:
     void onDialogResult(const char* const* filelist, int filter);
 
     // ---- actions -----------------------------------------------------------
+    Page pageFromCli() const;
     void goToPage(Page page);
     void rescanLibrary(bool announce);
     void importPaths(const std::vector<std::string>& paths, bool announce = true);
@@ -120,8 +138,23 @@ private:
     Texture* packTexture(const respack::ResourcePack& pack, const char* key);
     std::string packDisplayName() const;
 
+    // ---- song select (Phigros-style page, src/phigros) ----------------------
+    // App-side seams around rb::phigros::SongSelectScreen: selection/CLI state,
+    // page entry/exit (preview audio is owned by the screen), the 2 s start
+    // transition -> Play action -> startPlay hand-off, and the non-autoplay
+    // result -> records hand-off.
+    void initSelectScreen();
+    void applySelectCliOptions();
+    void syncSelectFromScreen();
+    void enterSongSelect(bool fromPlay, double now);
+    void leaveSongSelect();
+    const LibraryEntry* findEntryBySubstring(const std::string& needle) const;
+    const LibraryEntry* selectedSongEntry() const;
+    void recordPlayResult();
+
     // ---- play session ------------------------------------------------------
-    bool startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScreenshot);
+    bool startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScreenshot,
+        PlayReturn returnTo = PlayReturn::Library, int difficultyOverride = -1);
     void pausePlay();
     void resumePlay();
     void restartPlay();
@@ -145,6 +178,7 @@ private:
 
     // ---- drawing -----------------------------------------------------------
     void drawSidebar(double now);
+    void drawSongSelect(double now);  // implemented in SongSelectPage.cpp (placeholder in T9A, wired to src/phigros in T9B)
     void drawLibraryPage(double now, const Rect& content);
     void drawSettingsPage(double now, const Rect& content);
     void drawAboutPage(double now, const Rect& content);
@@ -227,8 +261,29 @@ private:
     bool dialogDone_ = false;
     bool dialogWasFolder_ = false;
 
+    // ---- state: song select ------------------------------------------------
+    // The real screen module owns selection / difficulty / sort / scroll /
+    // preview audio / records; App mirrors the selection + CLI state and keeps
+    // the screen alive across page switches so the play round trip returns to
+    // the same selection.
+    std::unique_ptr<phigros::SongSelectScreen> selectScreen_;
+    bool selectScreenReady_ = false;
+    std::string selectSongId_;
+    int selectDifficulty_ = 0;   // 0=EZ 1=HD 2=IN 3=AT
+    int selectSort_ = 0;         // 0=default 1=difficulty 2=name
+    bool selectDemoRecords_ = false;
+    bool selectCliApplied_ = false;
+    bool selectFromPlay_ = false;  // true while the select page is the play-return target
+    PlayReturn playReturn_ = PlayReturn::Library;
+    // --select-flow-test debug state.
+    int selectFlowStage_ = 0;
+    int selectFlowFailures_ = 0;
+    double selectFlowAt_ = 0.0;
+    std::string selectFlowSong_;
+
+
     // ---- state: play -------------------------------------------------------
-    Page page_ = Page::Library;
+    Page page_ = Page::SongSelect;
     Overlay overlay_ = Overlay::None;
 
     std::optional<Chart> playChart_;
@@ -240,6 +295,8 @@ private:
     std::string playCharter_;
     std::string playLevel_;
     std::string playFormat_;
+    int playSelectDifficulty_ = -1;  // 0..3 when launched from the select page, -1 from the library
+    int playRecordDifficulty_ = 0;   // difficulty key used when writing the play result to records
     std::filesystem::path playCoverPath_;
     std::filesystem::path playAudioPath_;
     Color playAccent_{0.38f, 0.80f, 1.0f, 1.0f};

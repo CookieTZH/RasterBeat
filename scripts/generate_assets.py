@@ -17,7 +17,16 @@ What it produces
   assets/charts/<id>/cover.png              1024x1024 original procedural art
   assets/covers/<id>.png                    the same covers, for the library grid
   assets/charts/<id>/chart.json             original official-Phigros-v3 chart
-  assets/charts/<id>/info.txt               metadata sidecar (name / artist / ...)
+  assets/charts/<id>/info.txt               metadata sidecar (name / artist /
+                                            illustrator / charter / level /
+                                            EZRanking / HDRanking / INRanking /
+                                            ATRanking / SliceAudioStart)
+
+This script only produces the three ORIGINAL demo songs. Community songs under
+assets/charts/community-* are local-only (git-ignored) third-party packages and
+are never generated or modified here; they follow the same info.txt keys.
+`--only charts` rewrites only the originals' chart.json + info.txt (no audio /
+cover re-encode), so it is safe to re-run after tweaking metadata.
 
 Dependencies: numpy + Pillow (for covers) and ffmpeg with libvorbis on PATH or
 at C:\\Dev\\Environments\\ffmpeg\\bin\\ffmpeg.exe. The WAV masters are written to

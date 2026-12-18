@@ -200,23 +200,32 @@ double probeOgg(const fs::path& path, std::uint64_t fileSize) {
 }
 
 double probeMp3(const fs::path& path, std::uint64_t fileSize) {
-    // Parse the optional ID3v2 header first, then read the MPEG frames from the
-    // real start offset. A fixed 128 KiB read from 0 used to miss every MP3
-    // whose embedded cover art pushed the ID3 tag past the buffer.
-    std::uint64_t startOffset = 0;
-    std::vector<unsigned char> head;
-    if (readRange(path, 0, 10, head) && head.size() >= 10 && std::memcmp(head.data(), "ID3", 3) == 0) {
-        const std::uint64_t tagSize = (static_cast<std::uint64_t>(head[6] & 0x7F) << 21) |
-                                      (static_cast<std::uint64_t>(head[7] & 0x7F) << 14) |
-                                      (static_cast<std::uint64_t>(head[8] & 0x7F) << 7) |
-                                      static_cast<std::uint64_t>(head[9] & 0x7F);
-        startOffset = 10 + tagSize;
-        if (head[5] & 0x10) startOffset += 10; // ID3v2.4 footer
-        if (startOffset >= fileSize) return 0.0;
-    }
     std::vector<unsigned char> buf;
-    if (!readRange(path, startOffset, 131072, buf) || buf.size() < 4) return 0.0;
+    if (!readRange(path, 0, 131072, buf) || buf.size() < 4) return 0.0;
     std::size_t pos = 0;
+    std::uint64_t fileBase = 0; // file offset that buf[0] corresponds to
+    if (buf.size() >= 10 && std::memcmp(buf.data(), "ID3", 3) == 0) {
+        const std::size_t tagSize = (static_cast<std::size_t>(buf[6] & 0x7F) << 21) |
+                                    (static_cast<std::size_t>(buf[7] & 0x7F) << 14) |
+                                    (static_cast<std::size_t>(buf[8] & 0x7F) << 7) |
+                                    static_cast<std::size_t>(buf[9] & 0x7F);
+        // ID3v2.4 may append a 10-byte footer (header flag 0x10); the size field
+        // itself covers only the tag body. Use 64-bit math so a corrupt tag
+        // cannot overflow, and bail out when the tag does not fit in the file.
+        const bool hasFooter = buf[3] == 4 && (buf[5] & 0x10) != 0;
+        const std::uint64_t tagEnd = 10ull + static_cast<std::uint64_t>(tagSize) + (hasFooter ? 10ull : 0ull);
+        if (tagEnd >= fileSize) return 0.0;
+        if (tagEnd + 4ull > buf.size()) {
+            // Embedded cover art can push the first audio frame past the initial
+            // read window: re-read starting at the first frame and remember the
+            // base offset, so frame scanning and byte-rate fallback stay correct.
+            if (!readRange(path, tagEnd, 131072, buf) || buf.size() < 4) return 0.0;
+            fileBase = tagEnd;
+            pos = 0;
+        } else {
+            pos = static_cast<std::size_t>(tagEnd);
+        }
+    }
     static const int kBitrates[2][16] = {
         {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0},
         {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0}};
@@ -248,7 +257,7 @@ double probeMp3(const fs::path& path, std::uint64_t fileSize) {
                             if (frames > 0) return static_cast<double>(frames) * samplesPerFrame / sampleRate;
                         }
                     }
-                    const std::uint64_t audioStart = startOffset + pos;
+                    const std::uint64_t audioStart = fileBase + static_cast<std::uint64_t>(pos);
                     const std::uint64_t audioBytes = fileSize > audioStart ? fileSize - audioStart : 0;
                     return static_cast<double>(audioBytes) * 8.0 / static_cast<double>(bitrate);
                 }

@@ -70,7 +70,7 @@
 | P2 | 控制曲线（alpha/pos/size/skew/y） | RPE 170 谱渐多 | 先看天线/目标谱使用率；`evalControlCurve(points, absDist, fallback)` 可重写 |
 | P2 | 扩展轨道（text/%P%、tint、scaleX、incline、gif） | 渲染工作量大 | 拆分：tint/scaleX/incline 先做；text/gif 单独项目 |
 | P2 | `.pez`/PhiPack/`extra.json` 数据模型 | 社区分发事实标准 | 以 `.pez` 为导入/导出单元；为节点图预留 `extra.json` 同构的 IR；PhiPack 作资源包契约 |
-| P2 | 章节/选曲/练习/三拍校准/性能浮层/Early-Late 结算 | Demo UX；RasterBeat 当前四页 | 放入 `doc/dev/ui-overhaul-plan.md` 分阶段实施 |
+| P2 | 章节/选曲/练习/三拍校准/性能浮层/Early-Late 结算 | Demo UX；RasterBeat 为选歌页 + 三页 Fluent（谱面库/设置/关于）双轨 | 放入 `doc/dev/ui-overhaul-plan.md` 分阶段实施 |
 | P3 | 噪域 BlockArea / 后处理 shader | 需 FBO；来源风险高 | v0.2.0 只预留 FBO 钩子；不复制 GLSL |
 | 不做 | 换成 WebAudio/轮询判定/单体架构/Canvas/WebGL1 | 已优于对方 | 坚持音频回调主时钟 + 事件队列 + 确定性 `GameSession` |
 
@@ -87,11 +87,11 @@
 1. **Nexgros Demo（在线）+ `nex-phi-ui` 仓库：值得看，不值得学实现。** 作为「Phira 风格玩家 + 曲库 + 市场」的成品参照，用来对齐选曲/结算/设置/练习/性能浮层的交互与信息架构；UI 与素材全部闭源/官方素材，**一行代码一个素材都不要拿**。
 2. **`nex-phi` 引擎（MIT）：值得有选择地研究，是三者中唯一可复用代码的。** 重点读 `core/speed.ts`、`core/anim.ts`、`parsers/rpe.ts`、`parsers/extra.ts`、`parsers/archive.ts`、`judge/judge.ts` 的打击音预调度、`render/renderer.ts` 的 Hold 切片、`resource/pack.ts`；**排除** `render/noise*` 与 `postfx` 内置 shader。先修 RasterBeat 的多层速度/Hold 切片/打击音，再评估父子和控制曲线；不要用它的 WebAudio/轮询/无 ECS 结构替换现有确定性引擎。
 3. **`re-sim-phi`（GPL-3.0）：作为 RPE-Next 规格与 Phire/Phira 判定语义的参考索引，不复制代码。** `docs/RPE-Next-谱面格式.html` 是节点图/Lua/效果系统的数据模型输入（`globalEvents` 的来源/版本/只读保留、轨迹表达式、噪域/图层、`extra.json` 同构），`chart-converter` 是解析边界清单，`HitManager` 是 Flick 手势与判定窗口的校验清单。它的架构（6,023 行单体、墙钟轮询、Canvas/WebGL1）明确不学。
-4. **对 v0.2.0 的直接含义**：编辑器/Lua/节点图三者都没有现成实现可抄；可以确定的只有「编译目标 IR」（`extra.json` + RPE-Next 数据模型）与「分发单元」（`.pez`/PhiPack）。因此 v0.2.0 应先做：真实谱面兼容性（本次验证）、`.pez`/PhiPack 契约、效果/噪域 IR 与 FBO 预留，再进入编辑器与 Lua；UI 大调整按 `doc/dev/ui-overhaul-plan.md` 走 Fluent 3 重排，不照搬 Nexgros 的 Web 壳。
+4. **对 v0.2.0 的直接含义**：编辑器/Lua/节点图三者都没有现成实现可抄；可以确定的只有「编译目标 IR」（`extra.json` + RPE-Next 数据模型）与「分发单元」（`.pez`/PhiPack）。因此 v0.2.0 应先做：真实谱面兼容性（本次验证）、`.pez`/PhiPack 契约、效果/噪域 IR 与 FBO 预留，再进入编辑器与 Lua；UI 大调整按 `doc/dev/ui-overhaul-plan.md` 双轨演进（选歌页保持 Phigros 风格，其余页面在 Fluent 3 内增量重排；是否全站 Phira 化待评审），不照搬 Nexgros 的 Web 壳。
 
 ## 6. 参考与复现
 
 - 仓库/提交：`Hypixice/nex-phi@6fac615`（MIT）；`Hypixice/nex-phi-ui@4f27785`（ARR）；`Hypixice/re-sim-phi@fbb45dd`（GPL-3.0，main）与 `legacy/sim-phi@1046c4e6`。
 - 研究副本（本机临时目录，可清理）：`C:\Users\ITEx\AppData\Local\Temp\rb_research\{nex-phi-ui, re-sim-phi, nex-phi-src}`。
 - 在线：Demo `https://hypixice.github.io/nex-phi-ui/`；引擎测试页 `https://hypixice.github.io/nex-phi/`；Phira 市场 API `https://api.phira.cn/chart`。
-- 相关文档：`doc/dev/chart-validation-report.md`（真实谱面验证）、`doc/dev/ui-overhaul-plan.md`（下一轮 UI）、`doc/reference/phira-ui-spec.md`（既有 Phira UI 规格）、`assets/NOTICE-来源与许可.md`。
+- 相关文档：`doc/dev/chart-validation-report.md`（真实谱面验证）、`doc/dev/ui-overhaul-plan.md`（下一轮 UI 演进方案）、`doc/reference/phira-ui-spec.md`（既有 Phira UI 规格）、`assets/NOTICE-来源与许可.md`。

@@ -52,6 +52,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -64,6 +65,84 @@ struct Transform2D {
     float tx = 0.0f;
     float ty = 0.0f;
     float scale = 1.0f;
+};
+
+// ===========================================================================
+// Skewed / parallelogram primitives (Phigros-style song-select UI)
+// ===========================================================================
+//
+// A Parallelogram is anchored at its TOP edge and defined as:
+//
+//           (x, y) ______________________________ (x + w, y)
+//                 /                              /
+//                /                              /
+//               /                              /
+//   (x + bottomShift, y + h) ________________ (x + bottomShift + w, y + h)
+//
+//   * top edge    : (x, y) .. (x + w, y)
+//   * bottom edge : (x + bottomShift, y + h) .. (x + bottomShift + w, y + h)
+//   * left / right edges join the top and bottom edges; slant = bottomShift / h
+//   * `bottomShift` is the horizontal offset of the bottom edge relative to the
+//     top edge:
+//       bottomShift < 0 -> bottom edge shifted LEFT, top edge shifted RIGHT
+//                          (the Phigros / CSS skewX(-15deg) look: the slants
+//                           lean like "/", the shape sits further right at the
+//                           top; a 50px-high bar shifts by 13.40px)
+//       bottomShift > 0 -> bottom edge shifted RIGHT, top edge shifted LEFT
+//       bottomShift == 0 -> plain axis-aligned rectangle
+//
+// CSS equivalence: `transform: skewX(deg)` (default transform-origin: 50% 50%)
+// on a CSS layout box {x, y, w, h} produces
+//       bottomShift = h * tan(deg)
+//       top edge x  = box.x - 0.5 * h * tan(deg)
+// so CSS `skewX(-15deg)` is a parallelogram with
+//       bottomShift = -h * tan(15deg) = -0.267949 * h
+//       top edge    = [box.x + 0.5*h*tan15, box.x + w + 0.5*h*tan15]
+//       bottom edge = [box.x - 0.5*h*tan15, box.x + w - 0.5*h*tan15]
+// `skewBox(cssBox, -15.0f)` returns exactly that shape; `fillSkewedRect()` and
+// `drawSkewedImage()` accept the CSS box + angle directly.
+//
+// If you lay out by the shape's VISIBLE axis-aligned bounding box (e.g. boxes
+// measured from a screenshot) instead of by a CSS layout box, use
+//       skewBounds({x, y, w, h}, -15.0f)
+// which returns the parallelogram whose tight AABB is exactly that rect (its
+// top edge is |h*tan(deg)| shorter than the AABB width). `shape.bounds()`
+// returns the tight AABB of any Parallelogram.
+//
+// TL;DR for Phigros: `bottomShift = -0.267949f * h`, top edge is to the RIGHT
+// of the bottom edge; `skewBox`/`skewBounds` compute this for you.
+struct Parallelogram {
+    float x = 0.0f;           // top edge left x
+    float y = 0.0f;           // top edge y (top of the shape)
+    float w = 0.0f;           // top/bottom edge length (horizontal width)
+    float h = 0.0f;           // height
+    float bottomShift = 0.0f; // bottom edge x offset relative to the top edge
+
+    // Tight axis-aligned bounding box (min x .. max x, y .. y + h).
+    [[nodiscard]] Rect bounds() const noexcept {
+        const float left = x + (bottomShift < 0.0f ? bottomShift : 0.0f);
+        return {left, y, w + (bottomShift < 0.0f ? -bottomShift : bottomShift), h};
+    }
+    // Visual centre = centroid of the four corners.
+    [[nodiscard]] Vec2 center() const noexcept { return {x + w * 0.5f + bottomShift * 0.5f, y + h * 0.5f}; }
+    [[nodiscard]] bool empty() const noexcept { return w <= 0.0f || h <= 0.0f; }
+};
+
+// CSS `skewX(skewDegrees)` on an untransformed layout box, about its centre.
+// Negative angles lean the top edge to the right (Phigros: -15.0f).
+[[nodiscard]] Parallelogram skewBox(const Rect& cssBox, float skewDegrees);
+
+// Parallelogram with the given tight axis-aligned bounding box whose slant is
+// CSS skewX(skewDegrees). Use this when positioning by visible bounds.
+[[nodiscard]] Parallelogram skewBounds(const Rect& bounds, float skewDegrees);
+
+// Options for drawParallelogramImage() / drawSkewedImage().
+struct SkewImageOptions {
+    Color tint = Color::white();    // multiplied with the texture; alpha = opacity
+    ImageFit fit = ImageFit::Cover; // how the upright image maps into the content rect
+    Rect source{};                  // optional normalized 0..1 sub-rect of the texture; empty = whole
+    Rect content{};                 // optional upright content rect (logical px, unskewed); empty = shape.bounds()
+    bool placeholderLight = false;  // placeholder palette when the texture is invalid
 };
 
 class Renderer {
@@ -147,6 +226,59 @@ public:
     // Arbitrary-angle line. roundCaps = true draws a capsule (radius = thickness/2);
     // false draws square ends. Useful for judgement lines, holds, flick decorations.
     void drawLine(Vec2 a, Vec2 b, float thickness, Color color, bool roundCaps = true);
+
+    // ------------------------------------------------- skewed / parallelogram
+    // Anti-aliased filled parallelogram (see Parallelogram at the top of this
+    // header for the geometry). The solid overload fills with one color; the
+    // two-color overload interpolates vertically in the sheared frame (top edge
+    // color -> bottom edge color). Obeys transform/opacity and the scissor clip.
+    void fillParallelogram(const Parallelogram& shape, Color color);
+    void fillParallelogram(const Parallelogram& shape, Color top, Color bottom);
+
+    // CSS-box convenience: `box` is the UNTRANSFORMED layout box, `skewDegrees`
+    // is the CSS skewX() angle (Phigros: -15.0f). The shape is skewed about the
+    // box centre. Equivalent to fillParallelogram(skewBox(box, skewDegrees), color).
+    // NOTE: the visible AABB is wider than `box` by |h*tan(deg)|; if you position
+    // by visible bounds use fillParallelogram(skewBounds(bounds, deg), color).
+    void fillSkewedRect(const Rect& box, float skewDegrees, Color color);
+
+    // Upright image clipped to a parallelogram: "content stays upright, only the
+    // frame / clip is slanted". The texture is mapped upright (never sheared)
+    // into the content rect with `fit`/`source`, then masked by the shape with
+    // anti-aliased slanted edges; pixels outside the shape are transparent.
+    //   * content rect = options.content if non-empty, else shape.bounds() (the
+    //     tight AABB) -> by default the upright image covers the whole visible
+    //     shape with no gaps. If you provide a smaller content rect, only that
+    //     region is painted (still clipped to the shape).
+    //   * tint (incl. alpha/opacity), source sub-rect, Cover/Contain/Stretch,
+    //     rounded/placeholder fallback for an invalid texture are supported.
+    //   * Obeys the transform/opacity stacks and the current scissor clip.
+    //   * `fit` is applied inside the content rect; aspect is preserved for
+    //     Cover/Contain, Stretch fills the content rect.
+    void drawParallelogramImage(const Texture& texture, const Parallelogram& shape,
+        const SkewImageOptions& options = {});
+    // CSS-box convenience: shape = skewBox(box, skewDegrees); image content
+    // defaults to the shape's tight AABB (upright, cover-fitted), clipped to the
+    // slanted shape. E.g. the big song cover:
+    //   r.drawSkewedImage(cover, {x, y, w, h}, -15.0f, {.fit = ImageFit::Cover});
+    void drawSkewedImage(const Texture& texture, const Rect& box, float skewDegrees,
+        const SkewImageOptions& options = {});
+
+    // --------------------------------------- triangles / convex polygons
+    // Anti-aliased solid fills for light cones, wedges, play triangles, black
+    // corner wedges, etc. Points are in pre-transform logical pixels, any winding
+    // order, 3..24 vertices, and the polygon must be CONVEX (split concave shapes
+    // yourself). Alpha in `color` blends normally. Each call is its own draw call
+    // (the batch is flushed around it); use them sparingly.
+    void fillTriangle(Vec2 a, Vec2 b, Vec2 c, Color color);
+    void fillConvexPolygon(std::span<const Vec2> points, Color color);
+    // Linear-gradient variants: color and alpha interpolate from `gradFrom` to
+    // `gradTo` (logical px, same coordinate space as the points; clamped outside
+    // the segment). Ideal for a soft light cone: alpha 0.35 at the icon, 0 at
+    // the far end. Use the same point for both endpoints for a solid fill.
+    void fillTriangleGradient(Vec2 a, Vec2 b, Vec2 c, Vec2 gradFrom, Vec2 gradTo, Color colorFrom, Color colorTo);
+    void fillConvexPolygonGradient(std::span<const Vec2> points, Vec2 gradFrom, Vec2 gradTo, Color colorFrom,
+        Color colorTo);
 
     // ------------------------------------------------------------------- images
     // Draws a texture into `dst`. Cover/Contain/Stretch mapping, rounded-corner

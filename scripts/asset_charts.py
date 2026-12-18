@@ -17,6 +17,14 @@ Chord / section map (beats are 4/4, 32 ticks per beat):
 All three charts use two judge lines, at least one speed change, holds, drags
 and flicks. `--only charts` in generate_assets.py writes them; the C++ chart
 parser is the final authority on whether they load.
+
+Besides chart.json, write_charts() (re)writes each song's info.txt from
+asset_common.SONGS: Name / Composer / Illustrator / Charter / Level / Audio /
+Image / Chart plus EZRanking / HDRanking / INRanking / ATRanking and
+SliceAudioStart. The Phigros-style song-select screen reads those keys; keep
+`level` in sync with the IN constant ("IN Lv.<INRanking>"). Community songs
+under assets/charts/community-* are NOT produced here but follow the same
+info.txt convention (with Song / Picture in place of Audio / Image).
 """
 
 from __future__ import annotations
@@ -1072,8 +1080,31 @@ def build_chart(song_id: str) -> dict:
     return BUILDERS[song_id]().to_json()
 
 
+def _ranking_fields(song: dict) -> dict[str, int]:
+    """Validate and return the four difficulty constants of a demo song.
+
+    The song-select screen derives its EZ/HD/IN/AT numbers and preview start
+    from info.txt; `level` must agree with the IN constant ("IN Lv.<IN>").
+    """
+    rankings = song["rankings"]
+    out = {key: int(rankings[key]) for key in ("EZ", "HD", "IN", "AT")}
+    if not (out["EZ"] <= out["HD"] <= out["IN"] <= out["AT"]):
+        raise ValueError(f"{song['id']}: rankings must be non-decreasing: {out}")
+    expected_level = f"IN Lv.{out['IN']}"
+    if song["level"] != expected_level:
+        raise ValueError(f"{song['id']}: level {song['level']!r} does not match IN ranking ({expected_level!r})")
+    return out
+
+
 def write_charts(dry_run: bool = False) -> dict[str, dict]:
     """Build and write chart.json + info.txt for every demo song.
+
+    `info.txt` carries the metadata the library and the Phigros-style song
+    select screen read: Name / Composer / Illustrator / Charter / Level /
+    Audio / Image / Chart plus the four difficulty constants
+    (EZRanking / HDRanking / INRanking / ATRanking) and the preview start
+    (SliceAudioStart). Community songs under assets/charts/community-* use the
+    same keys (with Song / Picture in place of Audio / Image).
 
     Returns a mapping song id -> validation stats.
     """
@@ -1082,6 +1113,8 @@ def write_charts(dry_run: bool = False) -> dict[str, dict]:
         built = build_chart(song["id"])
         stats[song["id"]] = built["stats"]
         doc = built["doc"]
+        rankings = _ranking_fields(song)
+        slice_start = float(song["slice_audio_start"])
         folder = CHARTS_DIR / song["id"]
         if dry_run:
             continue
@@ -1098,6 +1131,11 @@ def write_charts(dry_run: bool = False) -> dict[str, dict]:
                 "Audio: audio.ogg",
                 "Image: cover.png",
                 "Chart: chart.json",
+                f"EZRanking: {rankings['EZ']}",
+                f"HDRanking: {rankings['HD']}",
+                f"INRanking: {rankings['IN']}",
+                f"ATRanking: {rankings['AT']}",
+                f"SliceAudioStart: {slice_start:.1f}",
                 "",
             ]
         )
@@ -1112,6 +1150,11 @@ def _self_check() -> None:
         stats = built["stats"]
         doc = built["doc"]
         bpm = float(song["bpm"])
+        rankings = _ranking_fields(song)
+        slice_start = float(song["slice_audio_start"])
+        assert 0.0 <= slice_start <= song["duration"] - 15.0, (
+            f"{song['id']}: SliceAudioStart {slice_start} outside the 15s preview window"
+        )
         # Every tick must convert back to an exact beat position, and every note
         # must sit inside its audio's useful window.
         for li, line in enumerate(doc["judgeLineList"]):
@@ -1129,7 +1172,9 @@ def _self_check() -> None:
         assert stats["lines"] >= 2
         print(
             f"  {song['id']}: {stats['notes']} notes ({stats['holds']} holds), "
-            f"{stats['kinds']}, last note ends {stats['lastEnd']}s of {song['duration']}s"
+            f"{stats['kinds']}, last note ends {stats['lastEnd']}s of {song['duration']}s, "
+            f"EZ/HD/IN/AT={rankings['EZ']}/{rankings['HD']}/{rankings['IN']}/{rankings['AT']}, "
+            f"preview {slice_start:.1f}s"
         )
 
 
