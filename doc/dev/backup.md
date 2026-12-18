@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup-usb.ps1
    ```
    退出码 0、PNG 生成且日志含 `[screenshot] OK` 即通过；Mesa DLL 已随 `build/` 复制，无需额外环境变量。
 3. 核对 `backup-manifest.txt` 中关键文件（`build/rasterbeat.exe`、`build/SDL3.dll`、`src/main.cpp`、`assets/charts/neon-raster/chart.json`、`doc/guide.md`、`README.md`）的 SHA256 与源一致。
-4. 备份目录中应存在 `assets/presets/`（5 套社区资源包，随仓库/发行包分发）、`assets/charts/community-*`（6 首社区演示曲，含 `SOURCE.md`，仅本地/备份）与 `doc/img/app/`（含 `app-10..15` 选歌页截图）；若用于公开分发，先按[素材来源与许可](../../assets/NOTICE-来源与许可.md)处理社区演示曲——它们只允许随本地/U 盘备份保留，不进入公开 Git 仓库；资源包自 v0.1.0dev3 起已随仓库/发行包分发（保留署名与来源，作者异议时移除）。
+4. 备份目录中应存在 `assets/presets/`（5 套社区资源包，随仓库/发行包分发）、`assets/charts/community-*`（8 个目录：6 首 Phira 社区演示曲 + 官方《Chronologika》IN/HD 验证谱，含 `SOURCE.md`，仅本地/备份）与 `doc/img/app/`（含 `app-10..15` 选歌页截图）；若用于公开分发，先按[素材来源与许可](../../assets/NOTICE-来源与许可.md)处理社区演示曲——它们只允许随本地/U 盘备份保留，不进入公开 Git 仓库；资源包自 v0.1.0dev3 起已随仓库/发行包分发（保留署名与来源，作者异议时移除）。
 
 ## 从备份恢复
 

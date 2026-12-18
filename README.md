@@ -23,7 +23,7 @@ RasterBeat 的长期目标是面向节奏游戏创作者的玩法引擎：用节
 
 当前 **v0.1.0dev3** 是第一步里程碑的稳定版（含 v0.1.0-dev.2 的选歌页与本次修复批次）：一个 Windows 原生、可游玩的 Phigros 读谱器。它用 **音频时钟作为唯一主时钟**、以确定性判定运行谱面，保留 Phigros 的玩法区域（暂停、连击、分数、进度条、判定线与音符）；启动默认进入 **Phigros 风格选歌界面**（斜切平行四边形、模糊曲绘背景、四难度联动、15 秒预览与成绩记录），其余页面采用 Fluent 3 与 Windows 11 官方动效；能够导入官方格式与社区 RPE/PEZ 谱面，也支持可选的社区资源包皮肤。
 
-演示曲目：公开仓库保留 3 首原创演示曲；本地工作区与 U 盘备份另含 6 首 **Phira 社区演示曲**（《人是猫》等，未获再分发许可，不进入公开仓库），因此本地选歌页默认显示 6 首社区曲 + 3 首原创曲；公开克隆只显示 3 首原创与用户导入曲。详见[选歌界面指引](doc/guides/song-select-guide.md)与[素材来源与许可](assets/NOTICE-来源与许可.md)。
+演示曲目：公开仓库保留 3 首原创演示曲；本地工作区与 U 盘备份另含 6 首 **Phira 社区演示曲**（《人是猫》等，未获再分发许可，不进入公开仓库）与 2 张官方 Phigros《Chronologika（天文钟）》验证谱（IN Lv.13 / HD Lv.9，2026-12-18 加入，本地验证用、不进入公开仓库），因此本地选歌页默认显示 11 个条目（6 首 Phira 社区曲 + Chronologika IN/HD + 3 首原创）；公开克隆只显示 3 首原创与用户导入曲。详见[选歌界面指引](doc/guides/song-select-guide.md)与[素材来源与许可](assets/NOTICE-来源与许可.md)。
 
 ## 查看当前能力
 
@@ -36,7 +36,7 @@ RasterBeat 的长期目标是面向节奏游戏创作者的玩法引擎：用节
 
 #### 🎯 读谱与游玩
 
-- **曲库与导入：** 公开仓库内置 3 首原创演示曲；本地/备份另含 6 首 Phira 社区演示曲（`assets/charts/community-*`，本地-only）；支持导入 `.pez` / `.zip` 与谱面文件夹，自动合并 `info.txt` / `info.yml` 元数据，导入失败不污染曲库。
+- **曲库与导入：** 公开仓库内置 3 首原创演示曲；本地/备份另含 6 首 Phira 社区演示曲与 2 张官方《Chronologika》验证谱（`assets/charts/community-*`，8 个目录，本地-only）；支持导入 `.pez` / `.zip` 与谱面文件夹，自动合并 `info.txt` / `info.yml` 元数据，导入失败不污染曲库。
 - **游玩：** 键盘 `D` `F` `J` `K` `Space` 与鼠标/触摸；Tap、Drag、Hold、Flick 四类音符；连击、7 位分数、准确率与 AP / FC / CLEAR 结算。
 - **自动演示：** 设置中开启后全自动 Perfect，仍走完整判定与结算，适合读谱与展示。
 - **暂停与重开：** `Esc` 或左上按钮暂停，音频时钟冻结；可继续、重新开始或返回曲库。
@@ -55,7 +55,7 @@ RasterBeat 的长期目标是面向节奏游戏创作者的玩法引擎：用节
 
 ## 浏览界面截图
 
-启动默认进入 **Phigros 风格选歌页**（1440×780 主验收尺寸；默认 1280×800 同样可用，见 `app-13-songselect-1280x800.png`）。以下截图来自本地演示环境：选歌页与谱面库包含 6 首 Phira 社区演示曲（仅本地/U 盘备份保留，公开 Git 仓库不包含；公开克隆只显示 3 首原创演示曲）。
+启动默认进入 **Phigros 风格选歌页**（1440×780 主验收尺寸；默认 1280×800 同样可用，见 `app-13-songselect-1280x800.png`）。以下截图来自本地演示环境：选歌页与谱面库包含 6 首 Phira 社区演示曲（仅本地/U 盘备份保留，公开 Git 仓库不包含；公开克隆只显示 3 首原创演示曲）。截图拍摄于 2026-12-17 的本地 9 条目阶段（6 首 Phira 社区曲 + 3 首原创）；12-18 起本地验证库另含《Chronologika》IN/HD 两个条目（本地共 11 个条目），截图未重拍。
 
 <p align="center">
   <img src="./doc/img/app/app-10-songselect-1440x780.png" alt="Phigros 风格选歌页 1440×780：左上返回/排序/设置条，左侧黑色斜带列出六首社区演示曲（人是猫选中，白色难度块 8 EZ），右侧黄色大曲绘、四难度线性图标与青白光束、曲绘署名、圆形小头像，底部 8 EZ / 10 HD / 12 IN / 13 AT 与 0000000 · 00.00% · NEW，右下开始按钮" width="92%">
@@ -110,7 +110,7 @@ ctest --test-dir build --output-on-failure
 .\build\rasterbeat.exe
 ```
 
-成功标志：构建无错误、CTest 全部通过（7 组：chart / game / audio / render / phigros_select_smoke / respack / integration）；随后出现 **Phigros 风格选歌页**。本地/备份列出 6 首社区演示曲 + 3 首原创演示曲（默认选中《人是猫》）；公开克隆与发布包只列出 3 首原创：**Glass Current**、**Neon Raster**、**Signal Horizon**（发布包不含社区曲）。点左上返回箭头进入 Fluent 谱面库，点“设置”进入 Fluent 设置页。
+成功标志：构建无错误、CTest 全部通过（7 组：chart / game / audio / render / phigros_select_smoke / respack / integration）；随后出现 **Phigros 风格选歌页**。本地/备份列出 11 个条目：6 首 Phira 社区演示曲 + 官方《Chronologika》IN/HD 验证谱 + 3 首原创演示曲（默认选中《人是猫》）；公开克隆与发布包只列出 3 首原创：**Glass Current**、**Neon Raster**、**Signal Horizon**（发布包不含社区曲）。点左上返回箭头进入 Fluent 谱面库，点“设置”进入 Fluent 设置页。
 
 > [!WARNING]
 >
@@ -159,7 +159,7 @@ pwsh -NoProfile -File out\publish-release.ps1   # 默认 dry-run；加 -Execute 
 | 官方 Phigros 谱面 | v3 / v1 JSON；四类音符、移动/旋转/透明度/速度、长按、fake、offset | 导入 `.pez` / 文件夹，或 `assets/charts/` 只读库 |
 | RPE / `.pez` | 常见子集：META、BPMList、bpmfactor、eventLayers、四类音符、1–29/101 缓动与贝塞尔、easingLeft/Right | 导入 `.pez` / `.zip` / 文件夹 |
 | Kipphi KPA、PEC `.pec` | 暂不支持；KPA 会识别并给出明确错误；社区候选中的 PEC 文本谱面未收录 | 先转换为官方 JSON 或 RPE/PEZ |
-| 社区演示曲（Phira 社区谱面） | 本地/备份 6 首（《人是猫》等，RPE 1.0.5–1.7 与官方 v3）；未获再分发许可，不进入公开仓库 | `assets/charts/community-*`（已 gitignore，仅本地/U 盘） |
+| 社区演示曲与官方验证谱 | 本地/备份 8 个目录（6 首 Phira 社区曲 + 官方 Phigros《Chronologika》IN/HD 验证谱，本地共 11 个条目）；均未获再分发许可，不进入公开仓库与发布包 | `assets/charts/community-*`（已 gitignore，仅本地/U 盘） |
 | 社区资源包（Phira / prpr 格式） | 贴图与命中特效皮肤；Hold 与打击音暂保持内置 | 设置页 **资源包**；用户目录 `respacks/` 或仓库自带 `assets/presets/`（5 套，自 v0.1.0dev3 起随仓库与发行包分发） |
 | 曲库元数据 | `info.txt` / `info.yml` 中英文键、BOM、引号、注释、全角冒号；选歌扩展键 `EZRanking/HDRanking/INRanking/ATRanking/SliceAudioStart` | 与谱面同目录 |
 
@@ -205,7 +205,7 @@ RasterBeat/
 
 ## 当前里程碑与路线图
 
-当前构建已实现：**Phigros 风格选歌页**（默认启动、四难度联动、排序、曲绘/署名/小头像、15 秒预览、成绩记录与 `NEW`、2s 转场、返回流）、斜切平行四边形/图片裁切/多边形渲染原语、Fluent 3 谱面库/设置/关于/游玩页面、音频主时钟、确定性判定与计分、自动演示、暂停/重开/结算、官方与 RPE/PEZ 谱面读取、本地资源包切换与基础皮肤、3 首原创演示曲（公开仓库）与 6 首 Phira 社区演示曲（本地/U 盘备份）、截图与自动演示验证。
+当前构建已实现：**Phigros 风格选歌页**（默认启动、四难度联动、排序、曲绘/署名/小头像、15 秒预览、成绩记录与 `NEW`、2s 转场、返回流）、斜切平行四边形/图片裁切/多边形渲染原语、Fluent 3 谱面库/设置/关于/游玩页面、音频主时钟、确定性判定与计分、自动演示、暂停/重开/结算、官方与 RPE/PEZ 谱面读取、本地资源包切换与基础皮肤、3 首原创演示曲（公开仓库）、6 首 Phira 社区演示曲与官方《Chronologika》IN/HD 验证谱（本地/U 盘备份）、截图与自动演示验证。
 
 规划中（**当前构建未实现**，不要按已存在使用）：
 
@@ -249,7 +249,7 @@ RasterBeat/
 | 2026-12-16 | v0.1.0-dev | 首版，按 README 模板与文档格式规范起草 | — |
 | 2026-12-16 | v0.1.0-dev | 填入当前可运行构建：读谱/游玩、Fluent 3 UI、社区谱面/资源包、截图与构建命令 | lead |
 | 2026-12-17 | v0.1.0-dev.2 | 新增默认 Phigros 风格选歌页、斜切渲染原语、四难度/成绩/预览/转场、6 首 Phira 社区演示曲（本地-only）与截图；补齐选歌指南/规格实现说明，接入社区曲边界 | lead |
-| 2026-12-18 | v0.1.0dev3 | 修复批次：Hold 判定/暂停、贴图与渲染、音频状态与解码、资源包/曲库安全、构建脚本；并入 v0.1.0-dev.2 的选歌页与社区曲/预设；5 套预设随仓库与发行包分发；版本号改为 `0.1.0dev3`；详见 `CHANGELOG.md` | lead |
+| 2026-12-18 | v0.1.0dev3 | 修复批次：Hold 判定/暂停、贴图与渲染、音频状态与解码、资源包/曲库安全、构建脚本；并入 v0.1.0-dev.2 的选歌页与社区曲/预设；5 套预设随仓库与发行包分发；版本号改为 `0.1.0dev3`；本地验证库新增官方《Chronologika》IN/HD 验证谱（本地共 11 个条目）；详见 `CHANGELOG.md` | lead |
 
 ## 相关文档
 

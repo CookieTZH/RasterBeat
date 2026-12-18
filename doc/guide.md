@@ -32,7 +32,7 @@ ctest --test-dir build --output-on-failure
 >
 > 直接双击 `rasterbeat.exe` 前请确认 `build/SDL3.dll`、`build/assets/` 与 `build/resources/` 与 exe 位于同一目录（构建后会自动复制）。只复制 exe 会启动失败。
 
-首次启动不写入仓库：设置、用户曲库、成绩与用户资源包位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`records.json`、`respacks/`）。内置演示曲从 `build/assets/charts/` 只读加载；本地/备份含 6 首 Phira 社区演示曲（仅本地，不进公开仓库）与 3 首原创演示曲；公开克隆与发布包只有 3 首原创。窗口首次打开时应看到选歌页：
+首次启动不写入仓库：设置、用户曲库、成绩与用户资源包位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`records.json`、`respacks/`）。内置演示曲从 `build/assets/charts/` 只读加载；本地/备份含 6 首 Phira 社区演示曲、官方《Chronologika》IN/HD 验证谱（均仅本地，不进公开仓库/发布包）与 3 首原创演示曲（本地共 11 个条目）；公开克隆与发布包只有 3 首原创。窗口首次打开时应看到选歌页：
 
 <p align="center">
   <img src="./img/app/app-10-songselect-1440x780.png" alt="Phigros 风格选歌页：左侧黑色斜带列出六首社区演示曲，人是猫选中；右侧大曲绘、四难度图标与光束、曲绘署名、小头像；底部四难度格、分数与 NEW、开始按钮" width="92%">
@@ -54,7 +54,7 @@ ctest --test-dir build --output-on-failure
 
 ## 读一张谱并开始游玩
 
-**Fluent 谱面库** 页（选歌页返回箭头或侧栏“谱面库”）左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。本地/备份曲库有 9 首（6 社区 + 3 原创），公开克隆与发布包为 3 首原创 + 你的导入曲。
+**Fluent 谱面库** 页（选歌页返回箭头或侧栏“谱面库”）左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。本地/备份曲库有 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创），公开克隆与发布包为 3 首原创 + 你的导入曲。
 
 <p align="center">
   <img src="./img/app/app-01-library-dark.png" alt="Fluent 3 谱面库（本地 9 首：社区 6 首 + 原创 3 首）：左侧导航含选歌/谱面库/设置/关于，中间卡片网格与滚动，右侧选中谱面详情与开始游玩" width="70%">
@@ -175,7 +175,7 @@ ctest --test-dir build --output-on-failure
 ## 做完之后检查
 
 - [ ] `cmake --preset default`、`cmake --build --preset default`、`ctest --test-dir build --output-on-failure` 均成功。
-- [ ] 启动后默认看到 Phigros 风格选歌页：本地 6 首社区 + 3 首原创（首曲《人是猫》选中、EZ、`0000000` / `00.00%` / `NEW`），公开 clone 与发布包为 3 首原创；切换行/难度/排序时联动正确。
+- [ ] 启动后默认看到 Phigros 风格选歌页：本地 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创；首曲《人是猫》选中、EZ、`0000000` / `00.00%` / `NEW`），公开 clone 与发布包为 3 首原创；切换行/难度/排序时联动正确。
 - [ ] 选歌页的返回箭头回 Fluent 谱面库、设置进 Fluent 设置页、侧栏“选歌”回选歌页；从选歌页开始游玩后暂停/结算按钮为“返回选歌”，返回后保留曲目/难度并显示成绩。
 - [ ] 进入 **Neon Raster** 或社区曲 **人是猫** 能完整游玩/自动演示到结算；`--autoplay-run --chart "Neon Raster"` 报告 AP / 1,000,000。
 - [ ] 暂停、继续、重新开始、返回曲库/选歌都可用；暂停期间音频与进度冻结；自动演示不写选歌成绩。
@@ -196,7 +196,7 @@ ctest --test-dir build --output-on-failure
 
 **选歌列表只有 3 首，没有《人是猫》等社区曲**
 
-公开 Git 仓库不包含 6 首 Phira 社区演示曲（未获再分发许可，仅本地/U 盘备份保留）；5 套社区资源包自 v0.1.0dev3 起随仓库与发行包分发；发布包与公开仓库一致，不含社区曲（仅 3 首原创）。本地/备份应看到 9 首（6 社区 + 3 原创）；若本地也缺社区曲，确认 `assets/charts/community-*` 是否存在且 `build/assets/charts/` 已同步复制（重新构建或手动复制）。公开 clone 可自行导入 `.pez`/文件夹补充曲目。
+公开 Git 仓库不包含 6 首 Phira 社区演示曲与官方《Chronologika》验证谱（未获再分发许可，仅本地/U 盘备份保留）；5 套社区资源包自 v0.1.0dev3 起随仓库与发行包分发；发布包与公开仓库一致，不含社区曲/官方验证谱（仅 3 首原创）。本地/备份应看到 11 个条目（6 首 Phira 社区曲 + 《Chronologika》IN/HD + 3 首原创）；若本地也缺社区曲，确认 `assets/charts/community-*` 是否存在且 `build/assets/charts/` 已同步复制（重新构建或手动复制）。公开 clone 可自行导入 `.pez`/文件夹补充曲目。
 
 **选了 EZ，但进游戏后觉得像 IN 难度**
 

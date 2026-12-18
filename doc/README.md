@@ -50,7 +50,7 @@
 
 > [!NOTE]
 >
-> 本地/备份额外包含 6 首 Phira 社区演示曲（`assets/charts/community-*`，已 `.gitignore`）；公开 Git 仓库不包含它们。5 套社区资源包（`assets/presets/`）自 v0.1.0dev3 起随仓库与所有 dev 发行包分发（版权归作者，保留署名与来源），不再仅限本地。`doc/img/app/` 中选歌页/谱面库截图含社区曲画面，仅用于记录本地演示；公开 clone 只有 3 首原创演示曲。详见 [NOTICE](../assets/NOTICE-来源与许可.md)。
+> 本地/备份额外包含 6 首 Phira 社区演示曲与 2 张官方《Chronologika》验证谱（`assets/charts/community-*`，8 个目录，已 `.gitignore`）；公开 Git 仓库与发布包不包含它们。5 套社区资源包（`assets/presets/`）自 v0.1.0dev3 起随仓库与所有 dev 发行包分发（版权归作者，保留署名与来源），不再仅限本地。`doc/img/app/` 中选歌页/谱面库截图含社区曲画面，仅用于记录本地演示；公开 clone 只有 3 首原创演示曲。详见 [NOTICE](../assets/NOTICE-来源与许可.md)。
 
 ## 规划中的文档（未创建）
 

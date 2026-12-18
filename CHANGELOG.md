@@ -21,7 +21,7 @@
 ### 变更
 
 - 应用版本改为 `0.1.0dev3`，并改为由 CMake 生成 `resources/version.rc.in` 注入版本号（FileVersion 仍为四段数字 `0.1.0`）。`README` 与主指引的适用版本同步更新。
-- **并入 `v0.1.0-dev.2` 的成果**：默认 Phigros 风格选歌页、斜切/多边形渲染原语、四难度/成绩/预览/转场、6 首 Phira 社区演示曲（本地/U 盘备份，不进入公开仓库；本地工作区重新整理后共 9 首）、`--page select|phigros` 等 CLI 与 `phigros_select_smoke`；选歌页文档与截图一并保留。`ctest` 现为 7 组。
+- **并入 `v0.1.0-dev.2` 的成果**：默认 Phigros 风格选歌页、斜切/多边形渲染原语、四难度/成绩/预览/转场、6 首 Phira 社区演示曲（本地/U 盘备份，不进入公开仓库；本地工作区重新整理后另含官方《Chronologika》IN/HD 验证谱，本地共 11 个条目）、`--page select|phigros` 等 CLI 与 `phigros_select_smoke`；选歌页文档与截图一并保留。`ctest` 现为 7 组。
 - 已在设置中选中的资源包若缺失，启动时自动清空无效选择并回退内置皮肤。
 - 5 套社区资源包（`assets/presets/`：毛玻璃、像素危机、未花主题、樱、星遗物）自本版起纳入仓库与发行包，随所有 dev 版本一并提交；移除 `.gitignore` 的排除规则，`README`、主指引、资源包指南与 `assets/NOTICE-来源与许可.md` 的来源/署名说明同步更新（版权归各作者，保留署名与来源）。
 
@@ -42,14 +42,14 @@
 - **选歌联动与数据**：四难度 EZ/HD/IN/AT（显式 `EZRanking/HDRanking/INRanking/ATRanking` 或从 `Level` 回退）、排序 默认/难度/名称、选曲/难度/成绩/预览同步；成绩按曲目+难度持久化到 `records.json`，手玩结算写入、自动演示不写；`--demo-records` 仅内存种子。
 - **15 秒预览音频**：从 `SliceAudioStart` 起循环，1s 淡出/淡入，切歌重载、切难度不重启、离开/设置/开始停止；跟随设置音量；设备不可用静默降级。
 - **渲染器斜切/多边形原语**：`Parallelogram`、`fillParallelogram/fillSkewedRect`、`drawParallelogramImage/drawSkewedImage`（图片正放、斜形裁切）、`fillTriangle/fillConvexPolygon` 与渐变版本；`render_smoke --skew-demo` 40 项像素断言。
-- **6 首 Phira 社区演示曲（本地/U 盘备份，不进入公开仓库）**：《人是猫》《little explorer》《City of Ashes》《Babaroque (Original Mix)》《GOODWORLD》《Chronostasis 2021》，落在 `assets/charts/community-01..06-*`，每首附 `SOURCE.md`、保留 `info.yml`、补齐定数/预览起点/署名；旧 3 首原创保留为公开 clone 回退（本地共 9 首）。
+- **6 首 Phira 社区演示曲（本地/U 盘备份，不进入公开仓库）**：《人是猫》《little explorer》《City of Ashes》《Babaroque (Original Mix)》《GOODWORLD》《Chronostasis 2021》，落在 `assets/charts/community-01..06-*`，每首附 `SOURCE.md`、保留 `info.yml`、补齐定数/预览起点/署名；旧 3 首原创保留为公开 clone 回退（本地共 11 个条目）。另于 2026-12-18 加入官方 Phigros《Chronologika（天文钟）》IN Lv.13 / HD Lv.9 两张验证谱（`community-07-chronologika`、`community-08-chronologika-hd`，官方谱面、仅本地验证，不进入公开仓库/发布包；用于高难与复杂谱面稳定性验证）。
 - **CLI / 测试**：`--page select|phigros`、`--song`、`--difficulty ez|hd|in|at`、`--sort default|difficulty|name`、`--demo-records`；新增 `phigros_select_smoke`（296 checks + 14 张截图）；`render_smoke --skew-demo`。
-- 选歌页 1440×780 / 1280×800 / 1920×1080 响应式与 6 张实拍截图；旧 Fluent 页面截图按 9 首曲库重拍。
+- 选歌页 1440×780 / 1280×800 / 1920×1080 响应式与 6 张实拍截图；旧 Fluent 页面截图按 9 条目（6 Phira + 3 原创）阶段重拍；12-18 加入 Chronologika 后未重拍。
 
 ### 变更
 
 - **默认启动页由 Fluent 谱面库改为 Phigros 选歌页**；左上返回箭头回 Fluent 谱面库，设置进 Fluent 设置页；Fluent 侧栏新增“选歌”入口；从选歌页开始游玩后，暂停/结算返回“返回选歌”并保持选中曲目/难度与本次成绩，从曲库卡片进入仍返回曲库。
-- 曲库本地 9 首（6 社区 + 3 原创）、公开 clone 3 首原创 + 用户导入；`integration_tests` 改为动态条目断言（本地 9 首 14508 assertions；社区曲只验证可加载，不跑长 autoplay）。
+- 曲库本地 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创）、公开 clone 3 首原创 + 用户导入；`integration_tests` 改为动态条目断言（本地 11 条目 14508 assertions；社区曲只验证可加载，不跑长 autoplay）。
 - 旧 3 首 `info.txt` 增定数、`SliceAudioStart: 8.0`、`Illustrator: RasterBeat Visual Lab`；`chart.json` 仅 illustrator 字段同步；音频/封面/音符零变化；`--only charts` 幂等。
 - 演示曲库不再新增原创合成曲（原计划的 Afterimage / Lumen Drift / Paper Satellites 未落盘）；改为社区现成谱面，按用户要求保留 `assets/charts/community-*` 本地-only。
 
@@ -70,13 +70,13 @@
 | 旧用法 | 现行为 | 迁移方式 |
 | :--- | :--- | :--- |
 | 启动直接进入 Fluent 谱面库 | 默认进入 Phigros 选歌页 | 点左上返回箭头或侧栏“谱面库”；`--page library` 仍可直接进 Fluent 谱面库 |
-| 本地曲库固定 3 首演示曲 | 本地 9 首（6 社区 + 3 原创）；公开 clone 3 首原创 | 无需迁移；社区目录可整体删除；`integration_tests` 已动态断言 |
+| 本地曲库固定 3 首演示曲 | 本地 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创）；公开 clone 3 首原创 | 无需迁移；社区目录可整体删除；`integration_tests` 已动态断言 |
 | `tests` 6 组 | 7 组（新增 `phigros_select_smoke`） | 无需迁移；`ctest` 全部运行 |
 
 ### 已知限制
 
 - 一个曲目条目只有一张可玩谱面，EZ/HD/IN/AT 共用；成绩按难度分别记录；四难度独立谱面映射未实现。
-- 社区演示曲未获再分发许可，仅本地/备份；公开仓库不含音频/曲绘/谱面；README 截图含本地社区曲画面，仅作演示记录。
+- 社区演示曲与官方《Chronologika》验证谱未获再分发许可，仅本地/备份；公开仓库与发布包不含其音频/曲绘/谱面；README 截图含本地社区曲画面，仅作演示记录。
 - 选歌页触摸滑动未实现（鼠标点击/滚轮可用）；无开始点击音效；玩家名固定 `CookieTZH`、rks 固定 `NULL`；无个人资料/在线排行。
 - 未引入原站图标/字体/头像：图标/光束自绘、头像项目图标、系统字体；与规格的偏差见规格实现说明。
 - `little-explorer` 谱面 35MB/81 线，扫描约 1–3s；《人是猫》contentEnd 距音频尾约 0.59s（社区原谱如此）。

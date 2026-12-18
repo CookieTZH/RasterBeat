@@ -12,7 +12,7 @@
 
 - 已按[主指引](../guide.md)构建并启动 `build\rasterbeat.exe`。
 - 首次启动默认进入 Phigros 风格选歌页；想回 Fluent 3 谱面库，点左上返回箭头。
-- 本地/备份当前含 **3 首原创演示曲 + 6 首 Phira 社区演示曲**；公开 Git 仓库不包含社区曲，克隆后只显示 3 首原创与用户导入的谱面。
+- 本地/备份当前含 **3 首原创演示曲 + 6 首 Phira 社区演示曲 + 官方《Chronologika》IN/HD 验证谱**（共 11 个条目）；公开 Git 仓库不包含社区曲与官方验证谱，克隆后只显示 3 首原创与用户导入的谱面。
 
 ## 界面一览
 
@@ -44,7 +44,7 @@
 2. **点击列表行**：选中该曲。曲绘、全屏模糊背景、曲绘署名、列表右侧当前难度定数、底部四格、底部 7 位分数 / 准确率 / `NEW` 同时刷新；预览音频切到该曲。
 3. **点击难度图标或底部详情条难度格**：切换 EZ / HD / IN / AT。选中格淡出 0.3s 后新格淡入并高亮；列表**所有行**的数字与底部四格、分数区一起切换。
 4. **滚轮**：上下滚动列表；列表不会滚出顶部，不显示滚动条。切换排序后会把滚动位置重置到选中项。
-5. **排序**：默认（本地：6 首社区在前、3 首原创在后；公开克隆：3 首原创）→ 难度（按当前难度的定数从高到低）→ 名称（按曲名字典序）→ 默认。排序后仍保持当前选中的曲目与难度。
+5. **排序**：默认（本地：6 首 Phira 社区曲 +《Chronologika》IN/HD 在前、3 首原创在后；公开克隆：3 首原创）→ 难度（按当前难度的定数从高到低）→ 名称（按曲名字典序）→ 默认。排序后仍保持当前选中的曲目与难度。
 6. **点击开始**：预览音频停止；2s 斜切黑幕滑入结束后进入现有游玩页。从选歌页进入时，暂停/结算的返回按钮显示“返回选歌”，返回后保持刚才的曲目与难度，并把本次成绩写入该曲该难度。
 7. **返回 / Esc**：返回 Fluent 谱面库（从曲库卡片直接“开始游玩”进入的游玩仍返回曲库）。从 Fluent 侧栏“选歌”可随时回到本页。
 8. **点击玩家条 / 小头像**：折叠或展开玩家名（0.3s 过渡）；rks 标签始终保留。
@@ -74,7 +74,7 @@
 
 ## 社区演示曲（本地 / 备份，不在公开仓库）
 
-本地与 U 盘备份额外包含 6 首来自 **Phira 社区**的演示曲，放在 `assets/charts/community-*`（已 `.gitignore`，公开 Git 不跟踪）；它们排在列表最前、默认首曲为《人是猫》。公开克隆没有这些目录，因此只显示 3 首原创演示曲（`glass-current`、`neon-raster`、`signal-horizon`）与你的导入曲。
+本地与 U 盘备份额外包含 6 首来自 **Phira 社区**的演示曲与 2 张官方 Phigros《Chronologika（天文钟）》验证谱，放在 `assets/charts/community-*`（共 8 个目录，已 `.gitignore`，公开 Git 与发布包不跟踪）；它们排在列表最前、默认首曲为《人是猫》。公开克隆没有这些目录，因此只显示 3 首原创演示曲（`glass-current`、`neon-raster`、`signal-horizon`）与你的导入曲。
 
 | 目录 | 曲目 | 曲师 | 谱师 | 曲绘 | EZ/HD/IN/AT | 谱面格式 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -84,10 +84,12 @@
 | `community-04-babaroque` | Babaroque (Original Mix) | cYsmix | 清水QR | Eric Dagley | 10 / 12 / 14 / 15 | RPE 1.1.3 |
 | `community-05-goodworld` | GOODWORLD | EBIMAYO | 我 | EBIMAYO | 11 / 13 / 15 / 16 | RPE 1.1.3 |
 | `community-06-chronostasis-2021` | Chronostasis 2021 | 黒皇帝 | [Clock - Pixel] | 黒皇帝 | 12 / 14 / 16 / 16 | 官方 v3 |
+| `community-07-chronologika` | Chronologika（天文钟） | Hundotte | Ctymax vs. Barbarianerman | 幽灵星 | IN 13（官方定数 13.9；EZ/HD 展示回退） | 官方 v3 |
+| `community-08-chronologika-hd` | Chronologika（天文钟）HD | Hundotte | XMT小咩兔 | 幽灵星 | HD 9（官方定数 9.8；EZ/IN/AT 展示回退） | 官方 v3 |
 
-- **来源**：Phira 社区页面 `https://phira.moe/chart/<id>` / API `https://phira.5wyxi.com/chart/<id>`（2026-12-17 抓取）；每首的 chart id、上传者、标签、评分、原包 URL 与修改说明见各自目录的 `SOURCE.md`。
-- **版权**：6 首均为 Phira 社区用户上传的第三方作品，**未获再分发许可**；仅随本地工作区与 U 盘备份保留，不进入公开 Git 仓库、不随安装包发布。曲目、曲绘、谱面版权归原作者所有；对外发布前需逐首取得授权或删除替换。详见[素材来源与许可](../../assets/NOTICE-来源与许可.md)。
-- **格式**：6 首均可被当前解析器加载（RPE 1.0.5–1.7 与官方 v3）；`little-explorer` 的谱面 JSON 约 35MB、含 81 条判定线，首次扫描约 1–3s；`GOODWORLD` 音频为 OGG，其余社区曲为 MP3；`Babaroque` 曲绘为 PNG，其余为 JPG。
+- **来源**：`community-01..06` 来自 Phira 社区页面 `https://phira.moe/chart/<id>` / API `https://phira.5wyxi.com/chart/<id>`（2026-12-17 抓取）；每首的 chart id、上传者、标签、评分、原包 URL 与修改说明见各自目录的 `SOURCE.md`。`community-07/08` 为官方 Phigros《Chronologika（天文钟）》IN/HD 谱面与曲绘，取自 `7aGiven/Phigros_Resource` 整理仓库（2026-12-18 加入，本地验证用）。
+- **版权**：6 首 Phira 社区曲为社区用户上传的第三方作品，2 张《Chronologika》为官方 Phigros 谱面/曲绘；均**未获再分发许可**，仅随本地工作区与 U 盘备份保留，不进入公开 Git 仓库、不随安装包发布。社区曲版权归原作者所有，官方谱面/曲绘版权归 Pigeon Games 所有；对外发布前需逐首取得授权或删除替换。详见[素材来源与许可](../../assets/NOTICE-来源与许可.md)。
+- **格式**：6 首 Phira 社区曲均可被当前解析器加载（RPE 1.0.5–1.7 与官方 v3）；`little-explorer` 的谱面 JSON 约 35MB、含 81 条判定线，首次扫描约 1–3s；`GOODWORLD` 音频为 OGG，其余社区曲为 MP3；`Babaroque` 曲绘为 PNG，其余为 JPG。`Chronologika` IN/HD 为官方 v3 格式（IN 776 判定点/约 1.36MB 谱面、HD 456 判定点/约 1.61MB，音频 OGG、曲绘 PNG），用于高难与复杂谱面稳定性验证。
 - **替换**：若删除 `assets/charts/community-*`，选歌页自动回到 3 首原创；公开 clone 与删除社区目录后的本地行为一致。
 
 ## 命令行与截图
@@ -95,7 +97,8 @@
 在仓库根目录执行；`--page select` 等价于 `--page phigros`，默认页本来就是选歌页。截图使用隔离的 `--user-dir build\screenshot_user`，避免显示或写入真实用户目录。
 
 ```powershell
-# 1440×780 默认选歌页（本地为社区 6 首 + 原创 3 首；首曲 EZ / NEW）
+# 1440×780 默认选歌页（9 条目阶段：社区 6 首 + 原创 3 首；首曲 EZ / NEW）
+# 注：12-18 起本地验证库另含《Chronologika》IN/HD（共 11 条目），截图未重拍
 .\build\rasterbeat.exe --page select --width 1440 --height 780 --user-dir build\screenshot_user --screenshot build\screenshots\app-10-songselect-1440x780.png
 
 # 指定曲目 / 难度 / 排序；--demo-records 只在内存 seed 演示成绩
@@ -127,11 +130,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\capture_screenshots.ps1 -Pack
 - **播放映射**：一个曲目条目只有一张可玩谱面，四个难度共用；不生成 EZ/HD/AT 独立谱面。
 - **交互**：桌面鼠标点击 + 滚轮；触摸滑动/点击未在本轮实现（鼠标指针路径可用）；无开始点击音效；玩家名固定 `CookieTZH`、rks 固定 `NULL`；无账户/在线排行。1440×780 与 1280×800 默认显示 8 整行（Signal Horizon 滚动出现），1920×1080 9 行全显；行不完整可见时不绘制也不可点，避免半行裁切。
 - **自动化覆盖范围**：选歌屏的点击、难度联动、2s 转场与 Play 动作由 `phigros_select_smoke`（296 checks）覆盖；App 层的记录写入、返回选歌、预览恢复/停止、自动演示不写记录由 `--select-flow-test` 覆盖（非自动演示实测得分 0113333 / 11.33%）。**没有**把“真实鼠标点击开始→2s 转场→App 进入游玩”串成单一自动化 E2E；进入游戏后的手动游玩与暂停/结算返回选歌仍建议亲手过一遍。
-- **素材边界**：社区演示曲与截图中的社区曲画面仅本地/备份；公开仓库不含对应音频、曲绘与谱面。Phira 线（`src/phi/`、`doc/reference/phira-ui-spec.md`）与本页无关，全站替换属下一阶段，见[UI 大调整方案](../dev/ui-overhaul-plan.md)。
+- **素材边界**：社区演示曲、官方《Chronologika》验证谱与截图中的社区曲画面仅本地/备份；公开仓库与发布包不含对应音频、曲绘与谱面。Phira 线（`src/phi/`、`doc/reference/phira-ui-spec.md`）与本页无关，全站替换属下一阶段，见[UI 大调整方案](../dev/ui-overhaul-plan.md)。
 
 ## 做完之后检查
 
-- [ ] 启动默认进入选歌页，左侧 6 首社区曲在前（本地）或 3 首原创（公开 clone），首曲选中且底部 `0000000` / `00.00%` / `NEW`。
+- [ ] 启动默认进入选歌页，左侧 6 首 Phira 社区曲 + 2 张《Chronologika》验证谱在前（本地共 11 条目）或 3 首原创（公开 clone），首曲选中且底部 `0000000` / `00.00%` / `NEW`。
 - [ ] 点击行切换曲目：曲绘、模糊背景、署名、四难度定数、分数、预览音频同步更新。
 - [ ] 点底部难度格或图标行：两处高亮同步，列表所有行数字刷新；EZ 绿 / HD 蓝 / IN 红 / AT 深灰选中态正确。
 - [ ] 点击玩家条或小头像折叠/展开名称；排序在 默认/难度/名称 间循环且列表重排。
@@ -146,6 +149,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\capture_screenshots.ps1 -Pack
 | :--- | :--- | :--- | :--- |
 | 2026-12-17 | v0.1.0-dev.2 | 首版；默认选歌页、四难度/排序/成绩/预览/转场、社区曲与差异说明 | lead |
 | 2026-12-18 | v0.1.0dev3 | 并入修复批次（Hold 判定/暂停、音频、渲染、资源包/曲库安全）；版本头与文档地图同步 | lead |
+| 2026-12-18 | v0.1.0dev3 | 本地验证库加入官方《Chronologika》IN/HD（本地 11 条目；截图仍为 9 条目阶段）；补社区曲/官方谱边界说明 | lead |
 
 ## 相关文档
 

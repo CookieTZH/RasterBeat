@@ -1,8 +1,8 @@
-# 谱面验证报告：Chronologika（天文钟）· 社区《人是猫》· 内置对照
+# 谱面验证报告：Chronologika（天文钟）· 社区《人是猫》· 内置对照 · 社区演示曲批次（§10）
 
-- 日期：2026-12-18（13:00–13:30，UTC+8）
+- 日期：2026-12-18（13:00–14:05，UTC+8）；§1–§9 = D: 旧工作区 dev.2 批次（13:00–13:36），§10 = `C:\rb_merge` 合并后新 exe 批次（13:40–14:05）
 - 验证人：charts（subagent），由 lead 派发 task-1
-- 二进制：`build_agent\rasterbeat.exe`，2,869,736 B，SHA-256 `68b4e4230ca65fcf2e69a566e76909180f7cac95029b9b3dac154a68714e310e`（当前修复批次，验证期间未重建/未替换；`--version` = `rasterbeat 0.1.0dev3`）
+- 二进制：`build_agent\rasterbeat.exe`，2,869,736 B，SHA-256 `68b4e4230ca65fcf2e69a566e76909180f7cac95029b9b3dac154a68714e310e`（当前修复批次，验证期间未重建/未替换；`--version` = `rasterbeat 0.1.0dev3`）；§10 使用合并后仓库 `C:\rb_merge\build\rasterbeat.exe`，3,222,401 B，2026-12-18 13:40:03，`--version` = `rasterbeat 0.1.0dev3`（含选歌页/谱面库/PEZ 导入等新功能；未重建）
 - 隔离用户目录：`build\chart_validation\user`（`--user-dir`；初始 `settings.json existed=no`，全部运行与内置 3 首共用该隔离目录）
 - 原始日志：`build\chart_validation\`（未提交进版本库的临时产物，本报告即其摘要）
 
@@ -21,6 +21,8 @@
 - 共查看 22 张 PNG（IN 8 张时间点 + 暂停 + 结算、HD 5 张、人是猫 6 张、曲库 1 张）：无崩溃、无黑屏、无缺贴图/错位/旧帧残留；HUD 分数与 `floor(1,000,000 × 已判定/总判定点)` 自洽，与日志时间点一致。
 - 未发现阻塞级/回归级缺陷。观察项 5 条（见 §7）：RPE 速度 5000→clamp 1000 与 0/负速度的视觉表现（52.9 空台、88.5 压缩长条，属已文档化映射，Phira 实机视觉未对照）、`--chart` 含空格标题需加引号、截图并发时极慢（环境/CI 注意项）、`--pack`/`--import` 未在本轮实测、MP3 时长估计跨次浮动 ~35 ms。
 - 对照当前修复批次：**按预期工作**（Hold 尾计入且结算 AP/FC、暂停弹层、贴图、曲库/资源包扫描、OGG/MP3 音频无 fallback、结算弹层与 HUD 自洽）；`--pack` 切换与交互式暂停恢复/`--import` 导入流程未覆盖（§8）。
+- **补充（§10，`C:\rb_merge` 合并后新 exe，社区演示曲批次）**：6 首 Phira 社区曲（#63591 人是猫、#15639 little explorer、#6278 City of Ashes、#308 Babaroque、#64 GOODWORLD、#229 Chronostasis 2021）+ Chronologika IN/HD 整理为 `community-01..08-*` 共 8 个条目；新 exe `[library] 11 entries, 0 issues`；8/8 `--autoplay-run` **PASS**（AP=1 FC=1 fallback=0，退出码 0）；`notes`/`judgements` 与独立统计逐项一致（含 03 的 6 个 fake 音符按语义排除）；选歌页/谱面库 4 张 + 新 exe 游玩/结算抽查 3 张截图正常。详见 §10。
+- 验证边界：本轮未重新验证交互式暂停恢复、`--pack` 切换、`--import` 导入（`--import` 仍为最大未覆盖项）；未对照 Phira 实机渲染；新 exe 未重拍 Chronologika IN/HD 的游戏截图（沿用旧 exe §5）。
 
 ## 1. 夹具与来源
 
@@ -277,7 +279,192 @@ build_agent\rasterbeat.exe --screenshot build\chart_validation\chronologika-in-r
 
 - 夹具：`tests\media\community\chronologika-in\`、`tests\media\community\chronologika-hd\`、`tests\media\community\renshimao\`（含 `renshimao.pez`、`info-phera.yml` 留档）。
 - 验证运行目录（临时，不入库）：`build\chart_validation\` — `user\`（settings/库缓存/`charts\` 副本）、`renshimao-unpack\`、`scan-library.png`、`chronologika-*.log`、`renshimao.log`、`neon.log`、`glass.log`、`signal.log`、`shot-*.log`、`help.txt`、`chart-stats.txt`、`analyze.py`、`shots.ps1`、各时间点 PNG。
+- 合并后交付（`C:\rb_merge`，§10）：`assets\charts\community-01..08-*`（8 个社区条目，已 gitignore）+ `build\assets\charts\community-01..08-*`（新 exe 运行期实际读取的副本；`build/` 已 gitignore）；`tests\media\community\`；`build\chart_validation\`（29 张 PNG + 43 个 `.log`：`autoplay-*`、`select-*`、`library-11`、`new-*` 等）；`doc\dev\chart-validation-report.md`。
 - 本报告：`doc\dev\chart-validation-report.md`。
+
+## 10. 社区演示曲批次（`C:\rb_merge` 合并后：6 首 Phira + Chronologika IN/HD 双条目 + 新 exe 复验）
+
+- 时间：2026-12-18 13:40–14:05（UTC+8）；验证人：charts；范围：合并后工作树 `C:\rb_merge`（`task-1` 的补充交付，lead 13:42 指示）。
+- 二进制：`C:\rb_merge\build\rasterbeat.exe`，3,222,401 B，2026-12-18 13:40:03，`rasterbeat 0.1.0dev3`（含新选歌页 `--page select`、谱面库、`--import` PEZ 导入等；本轮未重新构建、未改动源码/构建脚本/内置 3 首）。
+- 隔离用户目录：`build\chart_validation\run_user`（新 exe 首次运行 `settings.json existed=no`，无 `user\charts`；曲库 11 首全部来自 `build\assets\charts`）。
+- 与 §1–§9 的关系：§1–§9 为 D: 旧工作区 dev.2 批次（旧 exe `build_agent\rasterbeat.exe`，SHA-256 `68b4e423…`）的验证；§10 是合并后新 exe 对 8 个社区条目的复验。**Chronologika IN/HD 与《人是猫》在新旧 exe 上的 `notes / judgements / contentEnd / audioDuration / resultAtRaw / score / P / maxCombo / AP / FC / fallback` 逐项完全相同**（对照 §4.1–4.3 与 §10.4），即新 exe 未引入解析/判定回归。
+- 交付布局：`C:\rb_merge\assets\charts\community-01..08-*`（规范仓库位置，已被 `.gitignore` 的 `/assets/charts/community-*/` 忽略）＋ `C:\rb_merge\build\assets\charts\community-01..08-*`（运行期副本）。新 exe 的 `findAssetsDir` 优先取 `exeDir/assets`：从 `C:\rb_merge` 启动时日志为 `[paths] assets: C:\rb_merge\build\assets`、`[library] bundled dir: C:\rb_merge\build\assets\charts (exists=yes)`。**只放仓库根 `assets\charts` 时新 exe 只扫到 3 首内置**（实测 13:51：`[library] 3 entries`，`--song "人是猫"` 未匹配，见 §10.6 证据）；本机已同步到 `build\assets\charts`，随后 `[library] 11 entries, 0 issues`。`build/` 已 gitignore，`tests/media/` 亦已 gitignore，均不入库。
+- 产物：`build\chart_validation\` 现有 **29 张 PNG**（旧批次 22 + 选歌/谱面库 4 + 新 exe 游玩/结算抽查 3）与 **43 个 `.log`**（旧批次 28 + 新批次 15）；本报告即其摘要。
+
+### 10.1 8 个社区条目、`info.txt` 约定与来源
+
+| 目录 | 曲名（`Name`） | 曲师 | 画师 | 谱师 | Level | 定数 EZ/HD/IN/AT | SliceAudioStart |
+|---|---|---|---|---|---|---|---|
+| `community-01-renshimao` | 人是猫 | 张卡斯 feat.洛天依 | 张卡斯 | 芣苢子 feat.fuyi | IN Lv.12 | 8 / 10 / 12 / 13 | 0.0 |
+| `community-02-little-explorer` | little explorer | 天門/原田ひとみ | ちこたむ/KIMちー | CatGames Says Good Night To Sion | IN Lv.14 | 10 / 12 / 14 / 15 | 80.0 |
+| `community-03-city-of-ashes` | City of Ashes | RAI | UK | 星幕_黧 | IN Lv.15 | 11 / 13 / 15 / 16 | 0.0 |
+| `community-04-babaroque` | Babaroque (Original Mix) | cYsmix | Eric Dagley | 清水QR | IN Lv.14 | 10 / 12 / 14 / 15 | 5.0 |
+| `community-05-goodworld` | GOODWORLD | EBIMAYO | EBIMAYO | 我 | IN Lv.15 | 11 / 13 / 15 / 16 | 0.0 |
+| `community-06-chronostasis-2021` | Chronostasis 2021 | 黒皇帝 | 黒皇帝 | [Clock - Pixel] | IN Lv.16 | 12 / 14 / 16 / 16 | 0.0 |
+| `community-07-chronologika` | Chronologika / 天文钟 | Hundotte | 幽灵星 | Ctymax vs. Barbarianerman | IN Lv.13 | 3.5 / 9.8 / 13.9 / 14 | 0.0 |
+| `community-08-chronologika-hd` | Chronologika / 天文钟 (HD) | Hundotte | 幽灵星 | XMT小咩兔 | HD Lv.9 | 3.5 / 9.8 / 13.9 / 14 | 0.0 |
+
+**`info.txt` 约定**（与 `assets/charts/neon-raster/info.txt` 同字段，另加选歌页需要的 4 列定数与试听起点）：`Name / Composer / Illustrator / Charter / Level` + `EZRanking / HDRanking / INRanking / ATRanking` + `SliceAudioStart` + `Audio / Image / Chart`。要点：
+- 定数：社区 6 首按 `doc/guides/song-select-guide.md` 的演示定数（EZ=N−4、HD=N−2、IN=N、AT=N+1，AT 封顶 16；01 12→8/10/12/13、02 14→10/12/14/15、03 15→11/13/15/16、04 14→10/12/14/15、05 15→11/13/15/16、06 16→12/14/16/16）；Chronologika 用官方定数（`info` 分支 `difficulty.tsv`：`Chronologika.Hundotte 3.5 9.8 13.9`），官方无 AT → `ATRanking: 14` 为展示回退值（`Catalog.cpp` 回退公式 `AT = base+1`，base=13）。显式 `*Ranking` 优先于回退；选歌行/详情条显示 `floor(ranking)`（`floor(3.5)=3`、`floor(9.8)=9`、`floor(13.9)=13`、`floor(14)=14`）。
+- `SliceAudioStart`：社区曲按原包试听起点（01/03/05/06 的 `previewStart/previewTime` 为 0.0；02 为 80.0；04 为 5.0）；Chronologika 0.0。
+- 原包 `info.yml` 原样保留在目录中（原包自带的 `info.txt`/`info.csv` 改名为 `info-phera.txt`/`info-phera.csv` 留档，避免与统一 `info.txt` 混淆、也避免被产品读取）；规范文件名 `chart.json` / `audio.*` / `cover.*` 与原包 `info.yml` 的 `chart/music/illustration` 文件名映射、以及 `info.txt` 各字段推导，逐条写在各目录 `SOURCE.md`。
+- 合并顺序（`src/phigros/Catalog.cpp`）：曲名/曲师以谱面 META 优先、`info.txt` 兜底；Illustrator/Charter 以 `info.txt` 优先、META 兜底 →《人是猫》RPE META 的 `illustrator` 为空，`info.txt`/原包写 张卡斯，曲库详情正确显示"画师 张卡斯"；原包缺 `info.txt` 的 04 仅靠 `info.yml` 与 META。
+- 每个目录附 `SOURCE.md`：Phira id / 上传者 / 文件 URL / 曲绘 URL / 标签 / 评分 / 时间，或 Phigros_Resource 分支 / blob / SHA-256；PEZ 与谱面 SHA-256、文件映射、许可与"仅本地、不再分发"边界。
+
+**来源 A：Phira 社区谱面（6 首；`https://api.phira.cn/chart?page=1&search=<标题>` 检索、`GET https://api.phira.cn/chart/<id>` 复核，2026-12-18 13:02–13:52 抓取）**
+
+| 目录 | Phira id | 曲名（API） | `level` / `difficulty` | 上传者 | 评分 / 评分数 | PEZ 字节 | 文件 URL（`file` 字段） |
+|---|---|---|---|---|---|---|---|
+| `community-01-renshimao` | 63591 | 人是猫 | `"IN  Lv.12"` / 12.800003 | 2697302 | 0.9521043 / 16671（13:02）→16863（13:44） | 2,280,147 | `https://phira.5wyxi.com/files/fd47a8ce-d12e-4792-b30b-449a26701e55` |
+| `community-02-little-explorer` | 15639 | little explorer | `"IN Lv.14"` / 14.500002 | 5883 | 0.30227432 / 171 | 9,356,896 | `https://phira.5wyxi.com/files/d880e640-7e7e-4f74-b2a4-02887e5eb47d` |
+| `community-03-city-of-ashes` | 6278 | City of Ashes | `"IN Lv.15"` / 15.400002 | 266210 | 0.3265208 / 438 | 8,639,266 | `https://phira.5wyxi.com/files/b393843e-3eaf-46fd-8ab0-071d29c935c4` |
+| `community-04-babaroque` | 308 | Babaroque (Original Mix) | `"IN"` / 14.0 | 1313 | 0.8621001 / 201 | 6,379,847 | `https://phira.5wyxi.com/files/9b00ac39-7a4e-40ff-b36b-02def19fbf42` |
+| `community-05-goodworld` | 64 | GOODWORLD | `"AT"` / 15.600002 | 84 | 0.87283003 / 862 | 5,736,427 | `https://phira.5wyxi.com/files/3c135a9c-1768-4202-989c-290ff8bf807e` |
+| `community-06-chronostasis-2021` | 229 | Chronostasis 2021 | `"AT"` / 16.0 | 750 | 0.9044417 / 2298 | 6,582,102 | `https://phira.5wyxi.com/files/4347f936-1116-4905-bc64-0cd17d8dfb39` |
+
+曲目页：`https://phira.5wyxi.com/chart/<id>`。PEZ 解包后按 `info.yml` 的 `chart/music/illustration` 文件名映射为 `chart.json` / `audio.*` / `cover.*`（原文件名与字节数见各 `SOURCE.md`；解包目录保留在临时目录 `C:\Users\ITEx\AppData\Local\Temp\rb_comm\`，不入库）。
+
+**来源 B：Chronologika / 天文钟（官方 Phigros；`7aGiven/Phigros_Resource`，chart 分支 head `f4540e2070bf2424218d473a0352f6f717ceba70`、music 分支 `999b8bd67de61bf371432253a71a79dbf51db1e4`、illustration 分支 `73148e273eeaccca2bbd4550b5a375a69e46fb8b`，13:03 查询；详见 §1.1 与目录 `SOURCE.md`）**
+
+| 目录 | 谱面 | 谱面格式 | chart / audio / cover（字节） | 音频 | 说明 |
+|---|---|---|---|---|---|
+| `community-07-chronologika` | 官方 IN（`Chronologika.Hundotte.0/IN.json`，blob `425cda585b1f591603cffd0148758c9f3474d7c9`） | Phigros v3 | 1,355,822 / 3,953,070 / 2,938,760 | ogg | IN 定数 13.9；776 音符 / 858 判定点 |
+| `community-08-chronologika-hd` | 官方 HD（`Chronologika.Hundotte.0/HD.json`，blob `bed3ed8ee9663979755c3989c8d47c1802f7b02c`） | Phigros v3 | 1,607,313 / 3,953,070 / 2,938,760 | ogg | HD 定数 9.8；456 音符 / 469 判定点；曲名后缀 `(HD)` 以便与 07 区分 |
+
+| 目录 | 谱面来源 | 谱面格式（解析日志/统计） | chart / audio / cover（字节） | 音频 | 备注 |
+|---|---|---|---|---|---|
+| `community-01-renshimao` | Phira #63591 | RPE v1.7（`META.RPEVersion` 170） | 1,929,934 / 2,125,316 / 133,242 | mp3 | 14 线；原包 `info.yml` + `info-phera.txt` |
+| `community-02-little-explorer` | Phira #15639 | RPE v1.4（140） | 35,918,981 / 5,146,727 / 2,739,366 | mp3 | 81 线；35.9 MB 最大谱面；`info.yml` + `info-phera.txt` |
+| `community-03-city-of-ashes` | Phira #6278 | RPE v1.0.5（105） | 1,199,540 / 7,337,298 / 1,321,043 | mp3 | 26 线；含 6 个 fake 音符（`isFake:1`，type 4 Drag）；`info.yml` + `info-phera.txt` |
+| `community-04-babaroque` | Phira #308 | RPE v1.1.3（113） | 1,560,338 / 6,268,725 / 92,106 | mp3 | 21 线；原包仅 `info.yml`（无 info.txt） |
+| `community-05-goodworld` | Phira #64 | RPE v1.1.3（113） | 2,433,147 / 5,626,407 / 57,124 | ogg | 60 线；`info.yml` + `info-phera.txt` |
+| `community-06-chronostasis-2021` | Phira #229 | Phigros v3（`formatVersion:3`，`numOfNotes:1250`） | 4,991,838 / 5,653,103 / 337,075 | mp3 | 30 线；原包 `info.yml` + `info.csv`→`info-phera.csv`；1250 音符 / 1357 判定点 |
+| `community-07-chronologika` | Phigros 官方 IN | Phigros v3 | 1,355,822 / 3,953,070 / 2,938,760 | ogg | 21 线；见上方来源 B |
+| `community-08-chronologika-hd` | Phigros 官方 HD | Phigros v3 | 1,607,313 / 3,953,070 / 2,938,760 | ogg | 22 线；见上方来源 B |
+
+### 10.2 `#38206` vs `#63591` 核对（交接问题）
+
+- 此前开发记录/交接中的《人是猫》谱面 id `38206` **不存在**：`GET https://api.phira.cn/chart/38206` → **HTTP 404 Not Found**。
+- 实际 id 为 **#63591**：`GET https://api.phira.cn/chart?page=1&search=%E4%BA%BA%E6%98%AF%E7%8C%AB` → `count=418`，首条即 `id=63591`；`GET https://api.phira.cn/chart/63591` → 200，字段与 `SOURCE.md` 一致（`name=人是猫`、`level="IN  Lv.12"`、`difficulty=12.800003`、`charter=芣苢子 feat.fuyi`、`composer=张卡斯 feat.洛天依`、`illustrator=""`、`uploader=2697302`、`rating=0.9521043`、`ratingCount=16671`（13:02）→`16863`（13:44，实时变动）、`created/updated/chartUpdated=2026-07-02T07:26:14.082123Z`）。
+- 结论：`38206` 是错误/过期 id，**正确 id 为 63591**；`community-01-renshimao`、`tests/media/community/renshimao` 与本报告均以 63591 为准。若历史代码/文档/提交信息里出现 38206，请一并更正（本轮未在仓库源码中发现 38206 引用，仅交接说明出现）。
+
+### 10.3 autoplay 总表（8/8 PASS，新 exe）
+
+运行方式：8 个 `--autoplay-run` 于 13:54:42 并发启动（每个独立进程、独立日志；`--user-dir build\chart_validation\run_user --autoplay-run-limit 600`；`--chart community-0X-*` 按条目 id 匹配）。全部 `exit=0`，日志无 `WARNING/FAIL/TIMEOUT/error`（8 个日志各 18 行）。
+
+| 目录 / 日志 | 格式 | notes | judgements | contentEnd | audioDuration | P / G / B / M | maxCombo | AP / FC | fallback | score | 进程退出 / 墙钟 | 结论 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 01 renshimao `autoplay-renshimao.log` | RPE v1.7 | 578 | 642 | 132.212865 | 132.771708 | 642 / 0 / 0 / 0 | 642/642 | 1 / 1 | 0 | 1000000 | 0 / 145.6 s | **PASS** |
+| 02 little-explorer `autoplay-little-explorer.log` | RPE v1.4 | 569 | 655 | 120.221571 | 128.575771 | 655 / 0 / 0 / 0 | 655/655 | 1 / 1 | 0 | 1000000 | 0 / 145.6 s | **PASS** |
+| 03 city-of-ashes `autoplay-city-of-ashes.log` | RPE v1.0.5 | 1202 | 1285 | 139.200000 | 146.130063 | 1285 / 0 / 0 / 0 | 1285/1285 | 1 / 1 | 0 | 1000000 | 0 / 155.5 s | **PASS** |
+| 04 babaroque `autoplay-babaroque.log` | RPE v1.1.3 | 959 | 1030 | 142.058824 | 149.134146 | 1030 / 0 / 0 / 0 | 1030/1030 | 1 / 1 | 0 | 1000000 | 0 / 162.1 s | **PASS** |
+| 05 goodworld `autoplay-goodworld.log` | RPE v1.1.3 | 1000 | 1041 | 129.778182 | 131.655708 | 1041 / 0 / 0 / 0 | 1041/1041 | 1 / 1 | 0 | 1000000 | 0 / 162.1 s | **PASS** |
+| 06 chronostasis `autoplay-chronostasis.log` | Phigros v3 | 1250 | 1357 | 138.448469 | 141.271271 | 1357 / 0 / 0 / 0 | 1357/1357 | 1 / 1 | 0 | 1000000 | 0 / 162.1 s | **PASS** |
+| 07 chronologika-in `autoplay-chronologika-in.log` | Phigros v3 | 776 | 858 | 132.000000 | 134.651083 | 858 / 0 / 0 / 0 | 858/858 | 1 / 1 | 0 | 1000000 | 0 / 162.1 s | **PASS** |
+| 08 chronologika-hd `autoplay-chronologika-hd.log` | Phigros v3 | 456 | 469 | 126.666667 | 134.651083 | 469 / 0 / 0 / 0 | 469/469 | 1 / 1 | 0 | 1000000 | 0 / 162.1 s | **PASS** |
+
+> 墙钟 = 从 8 进程统一启动到该进程退出（含扫描/加载/音频初始化，8 个并发进程共享 CPU/音频设备）；`finished in` 为音频时钟驱动的游戏时长（`finished in 133.50 / 129.38 / 146.90 / 149.92 / 132.35 / 142.08 / 135.42 / 135.47 s`）。07/08 与 §4.1/4.2、01 与 §4.3 的数值逐项一致（音频时长估计的 ±35 ms 浮动见 §7.5/§10.8）。
+
+**关键日志行（原文；完整日志在 `build\chart_validation\autoplay-*.log`）**：
+
+```
+-- autoplay-renshimao.log
+[autoplay-run] playing "人是猫" autoplay: notes=578 judgements=642 contentEnd=132.212865 audioDuration=132.771708 resultAtRaw=133.571708 fallback=0
+[autoplay-run] finished in 133.501455s: score=1000000 acc=1.000000 P=642 G=0 B=0 M=0 maxCombo=642/642 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=578)
+-- autoplay-little-explorer.log
+[autoplay-run] playing "little explorer" autoplay: notes=569 judgements=655 contentEnd=120.221571 audioDuration=128.575771 resultAtRaw=129.375771 fallback=0
+[autoplay-run] finished in 129.382819s: score=1000000 acc=1.000000 P=655 G=0 B=0 M=0 maxCombo=655/655 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=569)
+-- autoplay-city-of-ashes.log
+[autoplay-run] playing "City of Ashes" autoplay: notes=1202 judgements=1285 contentEnd=139.200000 audioDuration=146.130063 resultAtRaw=146.930063 fallback=0
+[autoplay-run] finished in 146.901554s: score=1000000 acc=1.000000 P=1285 G=0 B=0 M=0 maxCombo=1285/1285 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=1202)
+-- autoplay-babaroque.log
+[autoplay-run] playing "Babaroque (Original Mix)" autoplay: notes=959 judgements=1030 contentEnd=142.058824 audioDuration=149.134146 resultAtRaw=149.934146 fallback=0
+[autoplay-run] finished in 149.919610s: score=1000000 acc=1.000000 P=1030 G=0 B=0 M=0 maxCombo=1030/1030 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=959)
+-- autoplay-goodworld.log
+[autoplay-run] playing "GOODWORLD" autoplay: notes=1000 judgements=1041 contentEnd=129.778182 audioDuration=131.655708 resultAtRaw=132.455708 fallback=0
+[autoplay-run] finished in 132.353336s: score=1000000 acc=1.000000 P=1041 G=0 B=0 M=0 maxCombo=1041/1041 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=1000)
+-- autoplay-chronostasis.log
+[autoplay-run] playing "Chronostasis 2021" autoplay: notes=1250 judgements=1357 contentEnd=138.448469 audioDuration=141.271271 resultAtRaw=142.071271 fallback=0
+[autoplay-run] finished in 142.077439s: score=1000000 acc=1.000000 P=1357 G=0 B=0 M=0 maxCombo=1357/1357 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=1250)
+-- autoplay-chronologika-in.log
+[autoplay-run] playing "Chronologika / 天文钟" autoplay: notes=776 judgements=858 contentEnd=132.000000 audioDuration=134.651083 resultAtRaw=135.451083 fallback=0
+[autoplay-run] finished in 135.416274s: score=1000000 acc=1.000000 P=858 G=0 B=0 M=0 maxCombo=858/858 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=776)
+-- autoplay-chronologika-hd.log
+[autoplay-run] playing "Chronologika / 天文钟 (HD)" autoplay: notes=456 judgements=469 contentEnd=126.666667 audioDuration=134.651083 resultAtRaw=135.451083 fallback=0
+[autoplay-run] finished in 135.465378s: score=1000000 acc=1.000000 P=469 G=0 B=0 M=0 maxCombo=469/469 AP=1 FC=1 fallback=0
+[autoplay-run] PASS (entry notes=456)
+```
+
+公共日志行（8 个 autoplay 日志相同）：`RasterBeat v0.1.0dev3`；`[autoplay-run] user dir: build\chart_validation\run_user\charts bundled: C:\rb_merge\build\assets\charts`；`[audio] device opened`；`[respack] scanned: 5 from presets + 0 user -> 5 packs`；`[library] 11 entries, 0 issues, selected=bundled:community-01-renshimao`；`[library] bundled dir: C:\rb_merge\build\assets\charts (exists=yes)`。无解析警告、无 fallback、无曲库 issue。
+
+### 10.4 独立统计核对（`notesAbove`/`notesBelow`、Hold 尾、fake 音符）
+
+口径：RPE 音符在 `judgeLineList[].notes`（`above`: 1=线上、2/0=线下；type：1 Tap / 2 Hold / 3 Flick / 4 Drag，与 `Chart.cpp:887-891` 一致）；官方 v3 在 `judgeLineList[].notesAbove/notesBelow`（type：1 Tap / 2 Drag / 3 Hold / 4 Flick，`Chart.cpp:470-473`；Hold 以 `holdTime>0` 计）。判定点 = 非 fake 音符数 + Hold 尾数（每个 Hold 计 2，`Chart.cpp:1362-1371` `totalJudgements()` 跳过 fake）。
+
+| 目录 | 独立统计（原始条目 → 去 fake 后 notes） | Hold 尾 | 判定点 = notes + Hold | autoplay notes | autoplay judgements | 一致 |
+|---|---|---|---|---|---|---|
+| 01 renshimao | above 506 + below 72 = 578 → 578 | 64 | 642 | 578 | 642 | ✓ |
+| 02 little-explorer | above 543 + below 26 = 569 → 569 | 86 | 655 | 569 | 655 | ✓ |
+| 03 city-of-ashes | above 1180 + below 28 = **1208 条目**；其中 6 个 `isFake:1` 的 type 4（Drag）→ **1202** | 83 | 1285 | 1202 | 1285 | ✓ |
+| 04 babaroque | above 956 + below 3 = 959 → 959 | 71 | 1030 | 959 | 1030 | ✓ |
+| 05 goodworld | above 992 + below 8 = 1000 → 1000 | 41 | 1041 | 1000 | 1041 | ✓ |
+| 06 chronostasis-2021 | above 1182 + below 68 = 1250 → 1250 | 107 | 1357 | 1250 | 1357 | ✓ |
+| 07 chronologika | above 776 + below 0 = 776 → 776 | 82 | 858 | 776 | 858 | ✓ |
+| 08 chronologika-hd | above 451 + below 5 = 456 → 456 | 13 | 469 | 456 | 469 | ✓ |
+
+- 8/8 `notes` 与独立统计一致；`judgements` = `notes` + Hold 尾，8/8 一致；`AP=1 FC=1`、`maxCombo == judgements`、`score=1000000 acc=1.000000`。
+- 03 是唯一含 fake 音符的条目：product `note.fake = isFake || 时间哨兵`（`Chart.cpp:899-926`；哨兵见 `Chart.cpp:35-36`），`totalJudgements()` 跳过 fake（`Chart.cpp:1362-1371`），因此 `notes=1202`（=1208−6）、`judgements=1285`（=1202+83）；autoplay 的 `notes/judgements/P` 与该口径一致，6 个 fake 音符未被计入/判定，符合 RPE/Phira 语义（fake 为不判定音符），无异常。
+- 02 为最大谱面（35.9 MB / 81 线 / 569 音符），加载与 autoplay 正常（无超时、无警告）；其 `audioDuration` 128.58 s 短于 contentEnd+… 之外无异常（contentEnd 120.22 s）。
+
+### 10.5 选歌页 / 谱面库（新 exe，4 张截图）
+
+命令（cwd `C:\rb_merge`，`--user-dir build\chart_validation\run_user`，单跑约 18–22 s/张，全部 exit 0）：
+```
+build\rasterbeat.exe --screenshot build\chart_validation\select-local.png --page select --song "人是猫" --user-dir build\chart_validation\run_user --log build\chart_validation\select-local.log
+build\rasterbeat.exe --screenshot build\chart_validation\select-chronologika.png --page select --song "Chronologika" --difficulty in --user-dir build\chart_validation\run_user --log build\chart_validation\select-chronologika.log
+build\rasterbeat.exe --screenshot build\chart_validation\select-chronologika-hd.png --page select --song "chronologika-hd" --difficulty hd --user-dir build\chart_validation\run_user --log build\chart_validation\select-chronologika-hd.log
+build\rasterbeat.exe --screenshot build\chart_validation\library-11.png --page library --user-dir build\chart_validation\run_user --log build\chart_validation\library-11.log
+```
+- 关键日志：4 个日志均 `[library] 11 entries, 0 issues, selected=bundled:community-01-renshimao`；`select-local.log`：`[select] cli: song="人是猫" -> bundled:community-01-renshimao difficulty=0`、`[select] screen init: ready=1 songs=11 selected=community-01-renshimao "人是猫" difficulty=0 ...`、`[select] enter song=bundled:community-01-renshimao ...`；`select-chronologika.log`：`[select] cli: song="Chronologika" -> bundled:community-07-chronologika difficulty=2`、`selected=community-07-chronologika "Chronologika / 天文钟" difficulty=2`；`select-chronologika-hd.log`：`[select] cli: song="chronologika-hd" -> bundled:community-08-chronologika-hd difficulty=1`、`selected=community-08-chronologika-hd "Chronologika / 天文钟 (HD)" difficulty=1`；4 个日志均 `[screenshot] OK frames=55 size=1280x800`。
+
+逐张检查（已 `read_image`）：
+- `select-local.png`（598,832 B，17.8 s）：选歌页共 11 首（列表一屏可见 8 行；其余 3 首内置在下方可滚动区）。可见：人是猫 8 EZ（选中，封面+"张卡斯 feat.洛天依"）、little explorer 10、City of Ashes 11、Babaroque (Original Mix) 10、GOODWORLD 11、Chronostasis 2021 12、Chronologika / 天文钟 3、Chronologika / 天文钟 (HD) 3；底部定数条 8 / 10 / 12 / 13，EZ 高亮；右下"开始"。曲绘/曲师/排序/定数均正确，无缺图/错位/截断异常。
+- `select-chronologika.png`（1,370,880 B，22.4 s）：IN 难度（红色 IN 高亮），选中 `Chronologika / 天文钟`（行显示 13，副标题 Hundotte，详情 "IN"），定数条 **3 / 9 / 13 / 14**（官方 3.5/9.8/13.9 取整 + AT 回退 14）；列表 IN 列：Babaroque 14、GOODWORLD 15、Chronostasis 2021 16、Chronologika 13、Chronologika HD 13、Glass Current 12、Neon Raster 11、Signal Horizon 14；曲绘/画师 幽灵星/曲师 Hundotte 正确。
+- `select-chronologika-hd.png`（1,368,592 B，22.1 s）：HD 难度（蓝色 HD 高亮），选中 `Chronologika / 天文钟 (HD)`（行显示 9，副标题 Hundotte，详情 "HD"），定数条 3 / 9 / 13 / 14（HD 高亮）；列表 HD 列：Babaroque 12、GOODWORLD 13、Chronostasis 2021 14、Chronologika（IN 条目）9、Glass Current 8、Neon Raster 7、Signal Horizon 10；正常。
+- `library-11.png`（837,587 B，18.4 s）：谱面库 11 条目（网格可滚动；可见 6 张完整卡片 + 3 张部分 + 下方 2 张内置）：人是猫 IN Lv12 578 音符 RPE v1.7、little explorer IN Lv14 569 音符 RPE v1.4、City of Ashes IN Lv15 1202 音符 RPE v1.0.5、Babaroque (Original Mix) IN Lv14 959 音符 RPE v1.1.3、GOODWORLD IN Lv15 1000 音符 RPE v1.1.3、Chronostasis 2021 IN Lv16 1250 音符 Phigros v3、Chronologika IN Lv13、Chronologika (HD) HD Lv9、Glass Current IN Lv12；详情面板：人是猫 / 曲师 张卡斯 feat.洛天依 / 谱师 芣苢子 feat.fuyi / 画师 张卡斯 / 等级 IN Lv.12 / 物量 578 音符 · 642 判定点 / 时长 2:13 / 格式 RPE v1.7 / 来源 内置演示曲；全部曲绘正常加载（6 张社区封面 + Chronologika 封面），无缺图/错位。
+- 补充证据（首次运行、镜像前的失败态，13:51，`select-local.log` 已被覆盖前值，记录于本报告）：`[paths] assets: C:\rb_merge\build\assets`、`[library] 3 entries, 0 issues`、`[library] bundled dir: C:\rb_merge\build\assets\charts`、`[select] --song not matched by title/id yet: "人是猫"`、`[select] --song not found by the screen: "人是猫" (keeping the first song)`、`selected=glass-current "Glass Current"` → 仅放仓库根 `assets\charts` 时新 exe 看不到社区曲；把 8 个目录同步到 `build\assets\charts` 后即 11 首、`--song "人是猫"` 正常命中。**交付/换机注意：构建或启动脚本需保证 `build\assets\charts` 含 `community-*`（或让 exe 解析到仓库根 `assets`）；本机已同步。**
+
+### 10.6 新 exe 游玩/结算抽查（3 张截图）
+
+| 截图 | 命令要点 | 日志摘要 | 画面检查 |
+|---|---|---|---|
+| `new-renshimao-72.5.png`（543,881 B，20.4 s） | `--page game --chart community-01-renshimao --at 72.5 --autoplay` | `[play] start: bundled:community-01-renshimao title=人是猫 autoplay=1 contentEnd=132.212865 audioDuration=132.806531 ...`；`[screenshot] game at=72.500000 overlay=none notes=578 judged=387/642`；`[screenshot] OK frames=55` | COMBO 387、SCORE 0602803；8 条蓝色音符 + 判定线/圆环，曲绘模糊背景正常；**与旧 exe `renshimao-72.5.png` 同一帧（COMBO/SCORE 相同）**，无回归 |
+| `new-chronostasis-135.png`（392,565 B，19.0 s） | `--page game --chart community-06-chronostasis-2021 --at 135 --autoplay` | `[play] start: ... title=Chronostasis 2021 ... contentEnd=138.448469 audioDuration=141.296327 ...`；`[screenshot] game at=135.000000 overlay=none notes=1250 judged=1340/1357`；`[screenshot] OK` | COMBO 1340、SCORE 0987472（=⌊1,000,000×1340/1357⌋）；4 条蓝色音符 + 底部多条平行判定线/圆环，曲绘背景正常，无缺贴图/错位 |
+| `new-babaroque-result.png`（119,184 B，17.0 s） | `--page game --chart community-04-babaroque --at 142 --overlay result --autoplay` | `[play] start: ... title=Babaroque (Original Mix) ... contentEnd=142.058824 audioDuration=149.185306 ...`；`[screenshot] overlay=result score=1000000 AP=1 maxCombo=1030`；`[screenshot] OK` | 结算弹层：ALL PERFECT、SCORE 1000000、准确率 100.00%、最大连击 1030、P 1030 / G 0 / B 0 / M 0；标题 Babaroque (Original Mix) / cYsmix · IN Lv.14 · 自动演示；HUD 1030 / 1000000；"再来一次 / 返回谱面库"按钮正常 |
+
+- 3 张均 exit 0、`[screenshot] OK`、画面无崩溃/黑屏/缺贴图/旧帧残留；新 exe 的 game/result 渲染路径在社区曲上正常。
+- 音频时长估计跨次浮动（同 §7.5）：01 `132.771708`（autoplay）vs `132.806531`（截图）；04 `149.134146` vs `149.185306`；06 `141.271271` vs `141.296327`；contentEnd 与 notes/judgements 不变，`resultAtRaw` 随之微移，无功能影响；OGG（05/07/08）稳定。
+
+### 10.7 对照当前修复批次与新 exe 的结论
+
+- **8/8 社区条目 autoplay PASS**：`AP=1 FC=1 fallback=0`、`score=1000000 acc=1.000000`、退出码 0；无解析警告、无扫描 issue、无崩溃。覆盖 RPE 1.7 / 1.4 / 1.0.5 / 1.1.3（×2）与官方 Phigros v3（×3）；14–81 条判定线、456–1250 音符、线上/线下双侧音符（08 有 5 个 below、04 有 3 个、06 有 68 个）均正常；03 的 6 个 fake 音符按语义排除（`notes 1202 = 1208−6`，`judgements 1285 = 1202+83`）。
+- **新 exe 未引入回归**：Chronologika IN/HD、人是猫的 autoplay 结果与旧 exe 的 §4.1–4.3 逐项一致；`renshimao-72.5` 同帧 HUD 一致；新选歌页/谱面库工作正常（`11 entries, 0 issues`，`--song` 中文/英文/`--difficulty` 均正确命中，曲绘/曲师/画师/定数/物量/时长/格式/来源显示正确）。
+- **对照修复批次**：Hold 尾计入判定与结算（AP/FC、`maxCombo=judgements`）、暂停/结算弹层（旧 exe §5 + 新 exe 结算抽查）、贴图/曲绘/资源包扫描（5/5 包 0 issue）、音频（OGG/MP3 全部 `fallback=0`，无静音回退）均按预期工作；社区 RPE 解析（多版本、fake 音符、多线、长 Hold、变速）无异常。
+- **观察项（非阻塞，均不影响本批发布）**：
+  1. [交付/运行] 新 exe 优先读 `exeDir/assets`（`build\assets`）；只放仓库根 `assets\charts` 会扫不到社区曲（实测 3 entries）。已同步到 `build\assets\charts`；换机/重建 `build` 后需重同步，或让构建/启动脚本复制 `assets → build\assets`，或将 `findAssetsDir` 的候选顺序调整为优先仓库根 `assets`（源码改动，未做，交由 lead 决策）。
+  2. [自动化] `--autoplay-run-limit` 默认 90 s，小于全部 8 首社区曲的音频/结算时长（`resultAtRaw` 129.4–149.9 s）→ 不显式传 `--autoplay-run-limit` 时这 8 首都会 `TIMEOUT`（内置 3 首 36.8 s 不受影响）。本轮统一传 `600`；CI/脚本请传 `≥160`（建议 180/300）。
+  3. [设计/操作] 每个条目只承载一张谱面，选歌页 4 列定数是同一谱面的展示定数（"开始"播放的始终是条目谱面）：Chronologika 因此拆 07（IN）/08（HD）；`--song "Chronologika"` 命中 07（IN），HD 用 `--song "chronologika-hd"`；`--difficulty` 只切换定数列/详情（`--song "Chronologika" --difficulty hd` 会选中 07 并显示 HD 9，但实际游玩 IN 谱面）——操作/文档注意，非缺陷。
+  4. [元信息] 01 的 RPE META `illustrator` 为空（`info.txt`/原包补 张卡斯）；04 原包无 `info.txt`；06 原包为 `info.csv`；01 RPE `META.level="IN  Lv.12"` 双空格已归一为 `IN Lv.12`；均已在 `info.txt`/`SOURCE.md` 记录，显示正常。
+  5. [时长口径] 曲库详情"时长"取音频时长（Chronologika 2:15 而 contentEnd 126.667 s=2:07；01 2:13=音频 132.77 s），非 contentEnd；展示口径说明，非缺陷。
+  6. [覆盖缺口] 见 §10.8。
+- **未覆盖 / 建议后续**：`--import <pez>` 导入流程未用新 exe 实测（本轮夹具为解包后规范化目录；`renshimao.pez` 仅留档于 `tests/media/community/renshimao/`）；`--select-flow-test` 未跑；选歌列表滚动/键盘/试听（`--demo-records`）未截图验证；`--pack` 切换未视觉验证（§7.4 同）；交互式暂停/恢复与真实按键游玩未测（仅 `--overlay pause`/`result` 截图 + autoplay 全曲）；未对照 Phira 实机渲染（RPE 速度映射/5000→clamp 1000 仍属 §7.1 观察项）；新 exe 未重拍 Chronologika IN/HD 的 13 张游戏截图（沿用旧 exe §5；新 exe 已用 3 张社区曲画面+结算抽查），Chronologika 在新 exe 的 autoplay/曲库/选歌均已复验。
 
 ---
 
@@ -286,3 +473,6 @@ build_agent\rasterbeat.exe --screenshot build\chart_validation\chronologika-in-r
 - 13:27 初稿落盘（IN/HD/人是猫/内置 autoplay、IN 8 张 + 暂停/结算、HD 4 张、人是猫 4 张、曲库）。
 - 13:29 补入最后 3 张截图（`chronologika-hd-104`、`renshimao-122.9`、`renshimao-129`）并复核：三张均 exit 0 / `[screenshot] OK`，画面正常（见 §5 表），无新问题；最终 22 张 PNG 全部落盘并查看。
 - 最终结论未变：6 次 autoplay PASS（AP/FC/fallback=0），无阻塞级缺陷；gimmick/速度映射（§7.1）仍为唯一「需产品/Phira 对照确认」的观察项，不影响本批修复结论。
+- 13:42–13:52 收到 lead 合并后交付要求：6 首 Phira 社区曲 + Chronologika IN/HD 双条目整理为 `community-01..08-*`，落 `C:\rb_merge\assets\charts`；镜像到 `build\assets\charts` 后新 exe 扫到 11 首（`[library] 11 entries, 0 issues`）；`#38206` 经核不存在（HTTP 404），正确 id 为 `#63591`。
+- 13:54 8 个 `--autoplay-run` 并发（`--autoplay-run-limit 600`）全部 PASS：renshimao 578/642、little-explorer 569/655、city-of-ashes 1202/1285、babaroque 959/1030、goodworld 1000/1041、chronostasis 1250/1357、chronologika-in 776/858、chronologika-hd 456/469；AP=1 FC=1 fallback=0，`notes`/`judgements` 与独立统计一致（03 的 6 个 fake 音符已排除）。
+- 14:00 选歌/曲库 4 张 + 新 exe 游玩/结算抽查 3 张 PNG 查看正常（共 29 张）；补入 §10（社区演示曲批次：来源、info.txt/SOURCE.md、autoplay 总表与日志原文、独立统计、选歌/曲库截图、新 exe 对照结论、观察项与未覆盖）；报告定稿。

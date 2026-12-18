@@ -24,9 +24,9 @@
 
 本项目未重绘、未替换图标；图标版权归项目方或其授权来源所有。图标不是 Phigros 官方 Logo，也不表示与 Pigeon Games 存在关联或获得授权。选歌页的玩家头像与圆形小头像复用该图标。
 
-## 3. 社区演示曲（本地 / 备份，不随仓库分发）
+## 3. 验证用谱面：Phira 社区演示曲 + 官方《Chronologika》（本地 / 备份，不随仓库分发）
 
-`assets/charts/community-*` 是 6 首来自 **Phira 社区**的演示曲，已由 `.gitignore` 排除，不进入公开 Git 仓库；本地工作区与 U 盘备份保留。它们使用 Phira 社区公开的谱面包，来源为 Phira 页面 `https://phira.moe/chart/<id>` / API `https://phira.5wyxi.com/chart/<id>`（2026-12-17 抓取）；每首的 chart id、上传者、标签、原包 URL 与改动见各自目录的 `SOURCE.md` 与 `info.yml`。
+`assets/charts/community-*` 共 8 个目录，已由 `.gitignore` 排除，不进入公开 Git 仓库与发布包；本地工作区与 U 盘备份保留。其中 `community-01..06-*` 为 6 首来自 **Phira 社区**的演示曲，使用 Phira 社区公开的谱面包，来源为 Phira 页面 `https://phira.moe/chart/<id>` / API `https://phira.5wyxi.com/chart/<id>`（2026-12-17 抓取）；`community-07-chronologika` 与 `community-08-chronologika-hd` 为 2026-12-18 加入的官方 **Phigros**《Chronologika（天文钟）》IN Lv.13 / HD Lv.9 验证谱（取自 Phigros 资源整理仓库 `7aGiven/Phigros_Resource`，官方谱面与曲绘，仅作本地高难/复杂谱面验证）。每曲的 chart id、上传者、标签、原包 URL 与改动见各自目录的 `SOURCE.md` 与 `info.yml`。
 
 | 目录 | 曲目 | 曲师 | 谱师 | 曲绘 | Phira id | 原格式 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -36,8 +36,10 @@
 | `community-04-babaroque` | Babaroque (Original Mix) | cYsmix | 清水QR | Eric Dagley | 308 | RPE 1.1.3 |
 | `community-05-goodworld` | GOODWORLD | EBIMAYO | 我 | EBIMAYO | 64 | RPE 1.1.3 |
 | `community-06-chronostasis-2021` | Chronostasis 2021 | 黒皇帝 | [Clock - Pixel] | 黒皇帝（原 info 为 `?`，回退曲师） | 229 | 官方 v3 |
+| `community-07-chronologika` | Chronologika（天文钟） | Hundotte | Ctymax vs. Barbarianerman | 幽灵星 | 官方 Phigros（`7aGiven/Phigros_Resource`，IN） | 官方 v3 |
+| `community-08-chronologika-hd` | Chronologika（天文钟）HD | Hundotte | XMT小咩兔 | 幽灵星 | 官方 Phigros（`7aGiven/Phigros_Resource`，HD） | 官方 v3 |
 
-**边界：** 这 6 首均为 Phira 社区用户上传的第三方作品，**未获再分发许可**；音频、曲绘与谱面的版权归原作者及原曲权利人所有。开发期可在本地与 U 盘备份中使用；对外发行、公开仓库分发或内置进安装包属于再分发，必须逐首取得授权或删除替换。`README` / `doc/` 中的选歌页截图含社区曲画面，仅用于记录本地演示效果；公开仓库不包含对应音频、曲绘与谱面。社区曲的元数据整理（`info.txt` 追加定数/预览起点、文件名规范、`SOURCE.md`）不改变原作品权属。
+**边界：** `community-01..06` 为 Phira 社区用户上传的第三方作品，`community-07/08` 为官方 Phigros 谱面/曲绘；均**未获再分发许可**，版权归各自原作者、原曲权利人（官方谱面与曲绘归 Pigeon Games）所有。开发期可在本地与 U 盘备份中使用；对外发行、公开仓库分发、发布包内置属于再分发，必须逐首取得授权或删除替换。`README` / `doc/` 中的选歌页截图含社区曲画面，仅用于记录本地演示效果；公开仓库与发布包不包含对应音频、曲绘与谱面。社区曲的元数据整理（`info.txt` 追加定数/预览起点、文件名规范、`SOURCE.md`）不改变原作品权属。
 
 **格式说明：** `#6156 为了你唱下去`、`#12599 Hemisphere`、`#373 Apollo` 的谱面包为 PEC 文本格式，当前解析器不支持，未收录；`#15639` 谱面 JSON 约 35MB（81 条判定线），扫描约 1–3s；`GOODWORLD` 音频为 OGG，其余社区曲为 MP3；`Babaroque` 曲绘为 PNG，其余为 JPG。
 

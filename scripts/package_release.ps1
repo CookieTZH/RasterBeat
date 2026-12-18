@@ -77,6 +77,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# tar -tf / zip 条目统一按 UTF-8 解析（zip 内中文文件名以 UTF-8 写入；避免 CP936 控制台下 $entries 乱码导致校验失败）。
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:AlwaysCopyMode = [bool]$AlwaysCopy
 
 # ---------------------------------------------------------------------------
@@ -588,13 +590,20 @@ $shaPath = "$zipPath.sha256"
 if (-not (Test-Path -LiteralPath $OutputDir -PathType Container)) { New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null }
 if (Test-Path -LiteralPath $zipPath -PathType Leaf) { Remove-Item -LiteralPath $zipPath -Force }
 if (Test-Path -LiteralPath $shaPath -PathType Leaf) { Remove-Item -LiteralPath $shaPath -Force }
-& $tar -a -c -f $zipPath -C $StageDir $PackageName
+& $tar --options zip:hdrcharset=UTF-8 -a -c -f $zipPath -C $StageDir $PackageName
 $tarCode = $LASTEXITCODE
 if ($tarCode -ne 0 -or -not (Test-Path -LiteralPath $zipPath -PathType Leaf)) { Fail "tar 创建 zip 失败（exit $tarCode）：$zipPath" }
 
 # 5.1 校验 zip 条目：必须与清单完全一致，且只包含 PackageName/ 一个顶层目录
-$entries = @(& $tar -tf $zipPath | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -ne '' })
-if ($LASTEXITCODE -ne 0) { Fail "tar 读取 zip 条目失败（exit $LASTEXITCODE）：$zipPath" }
+# 注意：不要用 `tar -tf` 读取条目名——Windows bsdtar 会把文件名转成 ANSI 代码页（CP936）输出，
+# 中文路径在非 GBK 控制台/管道下会乱码；zip 内名字由 `--options zip:hdrcharset=UTF-8` 以 UTF-8 写入，
+# 这里直接用 .NET ZipFile 读中央目录（UTF-8），与暂存目录/清单比较才可靠。
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipArchive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $entries = @($zipArchive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+} finally { $zipArchive.Dispose() }
+if ($entries.Count -eq 0) { Fail "zip 条目为空或无法读取：$zipPath" }
 $entryFiles = @()
 $entryDirs = @()
 foreach ($e in $entries) {

@@ -55,7 +55,7 @@ Input(鼠标/滚轮/Esc/Enter) ──► SongSelectScreen.update() ──► Act
 - **返回流**：从选歌进入游玩时 `playReturn_ = SongSelect`，暂停/结算返回按钮显示“返回选歌”；返回后 `reloadRecords()` 并保持选中曲目/难度。从 Fluent 谱面库卡片开始游玩仍返回曲库；`Esc` 在选歌页回 Fluent 谱面库。
 - **四难度**：每个 `LibraryEntry` 生成一个 `SongItem`，含 EZ/HD/IN/AT 定数（显式 `EZRanking/HDRanking/INRanking/ATRanking` 或从 `Level` 回退）。当前一个条目只有一张可玩谱面，四难度共用；成绩按 `songId + difficulty` 分键保存。`--song/--difficulty/--sort/--demo-records` 由 App 解析后调用模块 API；`--demo-records` 只装内存 overlay，不写盘。
 - **选歌绘图**：左侧半透明斜带、选中行黑条、难度白块、底部详情条/白块、开始/返回按钮均为 `Parallelogram` 纯色填充；右侧曲绘用 `drawSkewedImage`（图片正放、按斜形裁切）；图标行/光束为自绘线条 + `fillTriangleGradient`；全屏背景用 `blurTexture` + 0.42 黑色 veil 与 0.3s 交叉淡入；图标深色衬底与署名投影用于亮色曲绘可读性（偏差见规格实现说明）。
-- **社区演示曲**：`assets/charts/community-*` 由 `ChartLibrary` 作为 bundled 条目加载（排在原创前），已 `.gitignore`；公开 clone 只有 3 首原创，选歌模块按实际条目数自适应（3–9 首）。
+- **社区演示曲**：`assets/charts/community-*` 由 `ChartLibrary` 作为 bundled 条目加载（排在原创前），已 `.gitignore`；公开 clone 只有 3 首原创，选歌模块按实际条目数自适应（3–11 个条目）；本地 `community-*` 另含 2026-12-18 加入的官方《Chronologika》IN/HD 验证谱。
 
 ## 一次游玩的完整数据流
 
@@ -146,7 +146,7 @@ App 帧循环（每个 SDL 事件循环帧）
 | `render_smoke` | 渲染器/控件自测（25 项）、4 张烟雾截图与 `--skew-demo` 40 项斜切像素断言 | SDL + OpenGL（Mesa 可） |
 | `phigros_select_smoke` | 选歌模块自测（296 checks）：Catalog/Records/预览窗口/布局/交互/转场/真实音频/截图 14 张 | SDL + OpenGL + 音频（Mesa 可） |
 | `respack_tests` | info.yml 解析、图集几何、真实预设（可选） | 无 |
-| `integration_tests` | 曲库动态条目（公开 3 首 / 本地 9 首）、原创建模 autoplay AP、DFJK/Space 模拟、导入/坏包/穿越、重名；社区曲只验证可加载，不跑长时 autoplay | 无 GUI |
+| `integration_tests` | 曲库动态条目（公开 3 首 / 本地 11 个条目）、原创建模 autoplay AP、DFJK/Space 模拟、导入/坏包/穿越、重名；社区曲只验证可加载，不跑长时 autoplay | 无 GUI |
 
 失败处理：导出/导入失败返回可读错误并在 UI 显示 Toast；音频设备不可用时 `AudioEngine::init()` 失败并由 App 提示，不进入无时钟假游玩（选歌页预览则静默降级）；GL 版本不足时窗口创建失败并给出 Mesa 提示；损坏设置/成绩回退默认值并保留原文件。
 
@@ -154,7 +154,7 @@ App 帧循环（每个 SDL 事件循环帧）
 
 - [ ] 判定边界（±80/±160/±180/超时）、Hold 提前松手、autoplay、分块确定性由 `game_tests` 覆盖。
 - [ ] 官方/RPE 字段、导入安全、路径穿越、重名与限制由 `chart_tests` 覆盖。
-- [ ] 导入会话、指针和弦、Space 槽位与全曲 AP 由 `integration_tests` 覆盖；社区曲扫描/可加载在本地 9 首环境验证，公开 3 首环境通过动态断言。
+- [ ] 导入会话、指针和弦、Space 槽位与全曲 AP 由 `integration_tests` 覆盖；社区曲扫描/可加载在本地 11 条目环境验证，公开 3 首环境通过动态断言。
 - [x] 选歌目录/记录/预览窗口/布局/交互/转场/真实音频/14 张截图由 `phigros_select_smoke` 覆盖；斜切/裁切/多边形由 `render_smoke --skew-demo` 覆盖。
 - [ ] 真实 GPU 驱动、非 100% DPI、长时间游玩与多显示器未在当前虚拟机验证；当前验证使用 Mesa llvmpipe。选歌页触摸滑动未实现。
 - [ ] 四难度共用同一可玩谱面；一目录多谱面的独立难度映射未实现；玩家名/rks 固定、无个人资料页与点击音效。
