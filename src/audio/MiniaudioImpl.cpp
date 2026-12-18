@@ -44,6 +44,7 @@
 #include "audio/AudioDecoder.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -63,6 +64,13 @@ std::string describeResult(ma_result result) {
     return text != nullptr ? std::string(text) : std::string("miniaudio error ") + std::to_string(static_cast<int>(result));
 }
 
+// UTF-8 conversion that never throws and never depends on the ANSI code page
+// (path::string() would throw/lose characters for non-ASCII names on Windows).
+std::string pathUtf8(const std::filesystem::path& path) {
+    const std::u8string u8 = path.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
 } // namespace
 
 bool decodeAudioFile(const std::filesystem::path& path, DecodedAudio& out, std::string& error) {
@@ -77,11 +85,11 @@ bool decodeAudioFile(const std::filesystem::path& path, DecodedAudio& out, std::
 
     std::error_code ec;
     if (!std::filesystem::exists(path, ec) || ec) {
-        error = "Audio file not found: " + path.string();
+        error = "Audio file not found: " + pathUtf8(path);
         return false;
     }
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
-        error = "Audio path is not a regular file: " + path.string();
+        error = "Audio path is not a regular file: " + pathUtf8(path);
         return false;
     }
 
@@ -96,15 +104,23 @@ bool decodeAudioFile(const std::filesystem::path& path, DecodedAudio& out, std::
     result = ma_decoder_init_file(path.string().c_str(), &config, &decoder);
 #endif
     if (result != MA_SUCCESS) {
-        error = "Cannot decode audio file \"" + path.filename().string() + "\": " + describeResult(result);
+        error = "Cannot decode audio file \"" + pathUtf8(path.filename()) + "\": " + describeResult(result);
         return false;
     }
 
-    // Length is only a hint (MP3/VBR lengths can be approximate); it is used to
-    // reserve memory, never trusted for correctness.
+    // Length is only a hint used to reserve memory, never trusted for
+    // correctness. For MP3, ma_decoder_get_length_in_pcm_frames() decodes the
+    // whole file just to compute the length (miniaudio documents this as not
+    // safe for time-critical callers), so only ask WAV/FLAC; Vorbis has no
+    // exact length. MP3/OGG get a fixed reserve and grow as needed.
     ma_uint64 hintFrames = 0;
-    if (ma_decoder_get_length_in_pcm_frames(&decoder, &hintFrames) != MA_SUCCESS || hintFrames == 0) {
-        hintFrames = 0;
+    std::string ext = pathUtf8(path.extension());
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext == ".wav" || ext == ".flac") {
+        if (ma_decoder_get_length_in_pcm_frames(&decoder, &hintFrames) != MA_SUCCESS || hintFrames == 0) {
+            hintFrames = 0;
+        }
     }
 
     std::vector<float> samples;
@@ -126,7 +142,7 @@ bool decodeAudioFile(const std::filesystem::path& path, DecodedAudio& out, std::
             if (framesRead > 0) {
                 if (totalFrames + framesRead > kMaxDecodedFrames) {
                     ma_decoder_uninit(&decoder);
-                    error = "Audio file \"" + path.filename().string() +
+                    error = "Audio file \"" + pathUtf8(path.filename()) +
                             "\" is longer than the 20 minute decoding limit.";
                     return false;
                 }
@@ -134,29 +150,27 @@ bool decodeAudioFile(const std::filesystem::path& path, DecodedAudio& out, std::
                 totalFrames += framesRead;
             }
             if (result != MA_SUCCESS) {
-                if (result == MA_AT_END) break;
-                // Some backends report the end as a non-success code after
-                // handing over the final frames; treat "no more frames" as end.
-                if (framesRead == 0) {
-                    ma_decoder_uninit(&decoder);
-                    error = "Error while decoding audio file \"" + path.filename().string() + "\": " + describeResult(result);
-                    return false;
-                }
-                break;
+                // miniaudio only returns MA_AT_END when zero frames were read;
+                // a non-success code that still handed over frames is a real
+                // error, not a clean end of stream.
+                if (result == MA_AT_END && framesRead == 0) break;
+                ma_decoder_uninit(&decoder);
+                error = "Error while decoding audio file \"" + pathUtf8(path.filename()) + "\": " + describeResult(result);
+                return false;
             }
             // A successful read with zero frames means end of stream.
             if (framesRead == 0) break;
         }
     } catch (...) {
         ma_decoder_uninit(&decoder);
-        error = "Out of memory while decoding audio file \"" + path.filename().string() + "\".";
+        error = "Out of memory while decoding audio file \"" + pathUtf8(path.filename()) + "\".";
         return false;
     }
 
     ma_decoder_uninit(&decoder);
 
     if (samples.empty() || (samples.size() % 2u) != 0u) {
-        error = "Audio file \"" + path.filename().string() + "\" contains no decodable audio frames.";
+        error = "Audio file \"" + pathUtf8(path.filename()) + "\" contains no decodable audio frames.";
         return false;
     }
 

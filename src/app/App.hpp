@@ -272,6 +272,7 @@ private:
 
     // ---- state: textures ---------------------------------------------------
     std::unordered_map<std::string, Texture> textures_;
+    bool texturesDirty_ = false;  // clear the texture cache at the next frame boundary
     std::string lastAutoplaySummary_;
 };
 

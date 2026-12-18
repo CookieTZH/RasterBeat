@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
 >
 > 对应代码 `src/respack/`、`src/app/PlayPage.cpp`、`src/app/Pages.cpp`
 
@@ -11,7 +11,7 @@
 ## 前置条件
 
 - 已按[主指引](../guide.md)构建并启动 RasterBeat。
-- 已取得资源包；开发环境在 `assets/presets/` 自带 5 套本地预设，公开仓库不提交它们。
+- 已取得资源包；`assets/presets/` 自带 5 套社区预设（自 v0.1.0dev3 起随仓库与发行包一并分发），也可自行放入用户 `respacks/`。
 - 资源包应为 Phira 格式目录：包含 `info.yml`、`preview.png` 与音符贴图。当前构建只读取贴图与 `info.yml`，不播放资源包打击音。
 
 ## 先看清当前构建用到什么
@@ -34,7 +34,7 @@
 
 ## 找到并启用本地预设
 
-开发环境在 `assets/presets/` 准备 5 套本地预设（来自 PrprBako 候选，已解包并写入 `presets.json`）。公开仓库不提交它们；U 盘备份中会随工作目录保留。
+`assets/presets/` 自带 5 套社区预设（来自 PrprBako 候选，已解包并写入 `presets.json`）。自 v0.1.0dev3 起随仓库与发行包一并分发；U 盘备份中也会随工作目录保留。版权归各作者，署名与授权提示保留在 `presets.json` 与[素材来源与许可](../../assets/NOTICE-来源与许可.md)。
 
 | 目录 | 预设 | 作者 | 视觉特征 |
 | :--- | :--- | :--- | :--- |
@@ -69,7 +69,7 @@ RasterBeat 从两处扫描资源包；同一个包 ID 出现在两处时，用�
 
 | 位置 | 用途 | 是否随仓库分发 |
 | :--- | :--- | :--- |
-| `<exe 目录>/assets/presets/` | 开发/本地预设，可放 `presets.json` 或子目录包 | 否，`assets/presets/` 已 `.gitignore` |
+| `<exe 目录>/assets/presets/` | 内置/开发预设，可放 `presets.json` 或子目录包 | 是，随仓库与发行包分发（含 5 套默认预设） |
 | `%APPDATA%\CookieTZH\RasterBeat\respacks/` | 用户自行放置的资源包 | 否 |
 
 1. 把完整资源包目录（含 `info.yml`）复制到 `%APPDATA%\CookieTZH\RasterBeat\respacks/`，或开发时放入 `assets/presets/`。
@@ -91,9 +91,9 @@ my-pack/
 
 `info.yml` 的 `hitFx`、`holdAtlas`、`colorPerfect`、`colorGood` 等键的解析规则见 `src/respack/ResourcePack.hpp` 与 `src/respack/README.md`；扫描结果会记录非致命解析问题，单个坏包不会阻断其他包。
 
-## 版权与再分发边界
+## 版权与再分发说明
 
-这 5 套预设是社区个人作品，**内置进安装包、公开仓库或发行包属于再分发**。各包作者要求不同，必须逐包核对。
+这 5 套预设是社区个人作品，版权归各作者所有。自 v0.1.0dev3 起，项目维护者决定将 `assets/presets/` 随仓库与所有 dev 发行包一并分发；保留署名、来源与授权提示，作者提出异议时在后续版本移除对应素材。
 
 | 预设 | 作者明示 |
 | :--- | :--- |
@@ -102,8 +102,8 @@ my-pack/
 | 毛玻璃 | 录视频需 @ 作者 |
 | 像素危机、星遗物 | 未明示授权范围 |
 
-- 开发期可以把 5 套作为本地预设；公开 Git 仓库不包含 `assets/presets/`。
-- 对外发行前，逐个联系作者取得书面许可；拿不到许可的，使用内置绘制或用自有素材按相同参数重画，不要直接打包原贴图。
+- 5 套默认预设已随仓库与发行包分发（`.gitignore` 的排除规则已移除）；用户自放资源包仍走 `respacks/`，不进入仓库。
+- 使用、转载或二创时请遵守各作者明示；新增资源包必须记录作者、来源与授权提示，来源不明的素材不加入仓库。
 - 不把 Phigros 官方拆包素材放进资源包、仓库或发行包；社区规则同样禁止官方皮肤进二创包。
 - 完整来源与署名见 [素材来源与许可](../../assets/NOTICE-来源与许可.md)、`assets/presets/README.md` 与 `presets.json`。
 
@@ -113,7 +113,7 @@ my-pack/
 - [ ] 点击资源包后选中勾与“当前：…”文案变化；重启后仍保留选择。
 - [ ] 游戏内 Tap / Drag / Flick 使用所选贴图，Perfect / Good 命中特效按 `hitFx` 参数播放；Hold 仍为内置长条。
 - [ ] 选中内置后恢复默认外观；删除/改坏所选包时自动回退内置并给出提示。
-- [ ] 日志中有 `[respack] active:` 与扫描数量；没有把社区包装进公开 Git 仓库。
+- [ ] 日志中有 `[respack] active:` 与扫描数量；资源包来源与署名记录在 `NOTICE` / `presets.json`（5 套默认预设已随仓库与发行包分发）。
 
 ## 常见问题
 

@@ -173,7 +173,9 @@ class ChartBuilder:
                 for i, ev in enumerate(events):
                     if ev["endTime"] < ev["startTime"]:
                         raise ValueError(f"{self.song['id']}: {key} event ends before it starts")
-                    if i and ev["startTime"] < events[i - 1]["startTime"]:
+                    # Events are sorted above, so compare the previous event's
+                    # end with this event's start to detect real overlap.
+                    if i and events[i - 1]["endTime"] > ev["startTime"] + 1e-9:
                         raise ValueError(f"{self.song['id']}: {key} events overlap")
             speeds = line["speeds"]
             for i, ev in enumerate(speeds):

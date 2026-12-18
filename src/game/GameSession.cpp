@@ -187,12 +187,24 @@ void GameSession::processAutoEvent(const AutoEvent& event) {
         // at the fixed deadline time.
         if (state.headJudged) return;
         judgeHead(event.noteIndex, Judgement::Miss, event.time, event.time - note.time);
+        // A short/zero-length Hold whose tail event fired before the head was
+        // judged has not been completed yet: its tail is Miss too (resolved
+        // after the head so records stay in head -> tail order). Long holds
+        // keep their tail Miss at endTime, handled by the tail event below.
+        if (note.type == NoteType::Hold && !state.tailJudged &&
+            note.endTime() <= event.time + kCompareEpsilon)
+            judgeTail(event.noteIndex, Judgement::Miss, event.time, event.time - note.endTime());
         return;
     }
 
-    // Hold tail.
+    // Hold tail. If the head is still unjudged (only possible for a short or
+    // zero-length hold whose endTime falls before the head's miss deadline),
+    // defer the tail: the head must be judged first so an input at/after
+    // note.time can still complete the hold. onInput()/the miss deadline
+    // resolves the deferred tail.
     if (note.type != NoteType::Hold || state.tailJudged) return;
-    const bool heldThrough = state.headJudged && state.holding &&
+    if (!state.headJudged) return;
+    const bool heldThrough = state.holding &&
                              (state.head == Judgement::Perfect || state.head == Judgement::Good);
     if (heldThrough)
         judgeTail(event.noteIndex, Judgement::Perfect, event.time, event.time - note.endTime());
@@ -329,6 +341,20 @@ void GameSession::onInput(const InputEvent& input) {
 
     judgeHead(noteIndex, judgement, time, offset);
     NoteRuntimeState& state = states_[static_cast<std::size_t>(noteIndex)];
+    // If the hold's end already passed while its head was still open (short /
+    // zero-length hold pressed at or after endTime), its tail event was
+    // deferred. Resolve it now at the later of endTime and the input time, so
+    // the record sequence stays chronological and head -> tail:
+    //   * zero-length hold: the head hit is the hold -> Perfect tail;
+    //   * positive-length hold pressed at/after its end: the hold interval was
+    //     never held -> Miss tail;
+    //   * Bad head: Miss tail.
+    if (note.type == NoteType::Hold && !state.tailJudged && time + kReleaseEpsilon >= note.endTime()) {
+        const bool zeroLength = note.endTime() <= note.time + kCompareEpsilon;
+        const bool heldThrough = state.holding && (zeroLength || time <= note.endTime() + kReleaseEpsilon);
+        const double tailTime = std::max(note.endTime(), time);
+        judgeTail(noteIndex, heldThrough ? Judgement::Perfect : Judgement::Miss, tailTime, tailTime - note.endTime());
+    }
     if (note.type == NoteType::Hold && state.holding) {
         // Perfect/Good head: bind the pressing slot so releasing it early can
         // miss the tail, and a second press on the same slot cannot start
@@ -337,6 +363,17 @@ void GameSession::onInput(const InputEvent& input) {
         downSlots_.emplace(input.slot, noteIndex);
     } else {
         downSlots_.emplace(input.slot, -1);
+    }
+}
+
+void GameSession::dropInputBindings() {
+    // Used when the game is paused: forget which physical slots are down and
+    // unlink them from holds, but do NOT judge any hold tail. A hold that was
+    // being held when the game paused stays in the holding state and completes
+    // normally when its tail time is reached, so pausing never forces a Miss.
+    downSlots_.clear();
+    for (NoteRuntimeState& state : states_) {
+        if (state.holding) state.slot = -1;
     }
 }
 

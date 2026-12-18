@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
 >
 > 对应代码 `src/main.cpp`、`src/app/`
 
@@ -114,9 +114,9 @@ ctest --test-dir build --output-on-failure
 
 > [!NOTE]
 >
-> 截图使用隔离的 `--user-dir build\screenshot_user`，因此“曲库路径”显示为 `build\screenshot_user\charts`，避免暴露个人目录；正常运行时该路径是 `%APPDATA%\CookieTZH\RasterBeat\charts`。截图中的资源包来自本地 `assets/presets/`，公开仓库不包含它们。
+> 截图使用隔离的 `--user-dir build\screenshot_user`，因此“曲库路径”显示为 `build\screenshot_user\charts`，避免暴露个人目录；正常运行时该路径是 `%APPDATA%\CookieTZH\RasterBeat\charts`。截图中的资源包来自 `assets/presets/`，自 v0.1.0dev3 起随仓库与发行包一并分发（署名与来源见[素材来源与许可](../assets/NOTICE-来源与许可.md)）。
 
-**资源包** 是可选皮肤：内置绘制始终可用；资源包只改变音符/打击特效等皮肤表现，不改变判定、时钟与计分。本机开发时可在 `assets/presets/` 放入社区资源包，或把包放到用户目录 `respacks/` 后重新扫描。公开仓库不包含这些社区包；使用与再分发边界见[资源包指南](./guides/resource-pack-guide.md)与[素材来源与许可](../assets/NOTICE-来源与许可.md)。
+**资源包** 是可选皮肤：内置绘制始终可用；资源包只改变音符/打击特效等皮肤表现，不改变判定、时钟与计分。`assets/presets/` 自带 5 套社区预设（自 v0.1.0dev3 起随仓库与发行包分发），也可以把包放到用户目录 `respacks/` 后重新扫描。来源、署名与授权提示见[资源包指南](./guides/resource-pack-guide.md)与[素材来源与许可](../assets/NOTICE-来源与许可.md)。
 
 浅色主题截图见 `doc/img/app/app-02-library-light.png` 与 `doc/img/app/app-04-settings-light.png`；深色与浅色共用同一布局与控件，仅 token 不同。
 
@@ -183,7 +183,7 @@ ctest --test-dir build --output-on-failure
 
 **资源包列表是空的**
 
-把 Phira 格式资源包放到 `%APPDATA%\CookieTZH\RasterBeat\respacks\`（或开发环境的 `assets/presets/`）后点 **重新扫描**。公开仓库不带社区包；包格式与授权见[资源包指南](./guides/resource-pack-guide.md)。
+把 Phira 格式资源包放到 `%APPDATA%\CookieTZH\RasterBeat\respacks\`（或开发环境的 `assets/presets/`）后点 **重新扫描**。`assets/presets/` 自带 5 套预设并随仓库/发行包分发；包格式、署名与授权提示见[资源包指南](./guides/resource-pack-guide.md)。
 
 **截图命令卡住不退出**
 

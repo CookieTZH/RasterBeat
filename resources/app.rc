@@ -22,9 +22,24 @@
 1 24 "app.manifest"
 #endif
 
+// Version numbers come from the CMake-generated rb_version.rc (see
+// resources/version.rc.in and CMakeLists.txt). Fallbacks keep direct windres
+// invocations working.
+#include "rb_version.rc"
+#ifndef RB_VERSION_MAJOR
+#define RB_VERSION_MAJOR 0
+#define RB_VERSION_MINOR 1
+#define RB_VERSION_PATCH 0
+#endif
+#ifndef RB_VERSION_STRING
+#define RB_VER_STR2(x) #x
+#define RB_VER_STR(x) RB_VER_STR2(x)
+#define RB_VERSION_STRING RB_VER_STR(RB_VERSION_MAJOR) "." RB_VER_STR(RB_VERSION_MINOR) "." RB_VER_STR(RB_VERSION_PATCH)
+#endif
+
 1 VERSIONINFO
-FILEVERSION 0, 1, 0, 0
-PRODUCTVERSION 0, 1, 0, 0
+FILEVERSION RB_VERSION_MAJOR, RB_VERSION_MINOR, RB_VERSION_PATCH, 0
+PRODUCTVERSION RB_VERSION_MAJOR, RB_VERSION_MINOR, RB_VERSION_PATCH, 0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -37,12 +52,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RasterBeat"
             VALUE "FileDescription", "RasterBeat - 个人、非官方、非商业的 Phigros 读谱器"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", RB_VERSION_STRING
             VALUE "InternalName", "rasterbeat"
             VALUE "LegalCopyright", "RasterBeat project; icon provided by the project owner"
             VALUE "OriginalFilename", "rasterbeat.exe"
             VALUE "ProductName", "RasterBeat"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", RB_VERSION_STRING
             VALUE "Comments", "Unofficial, non-commercial personal project. No official Phigros assets included."
         END
     END

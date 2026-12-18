@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-16 ｜ 状态 稳定
 >
 > 对应代码 `src/chart/Chart.cpp`、`src/chart/Library.cpp`
 

@@ -100,7 +100,9 @@ struct PlayResult {
 // still holding makes the tail Perfect; the tail then adds a second judgement
 // point and combo increment. A Missed head or a Bad head makes the tail Miss at
 // endTime. A hold always contributes 2 judgement points (head + tail), a
-// Tap/Drag/Flick 1. A zero-length hold's tail is judged right after the head.
+// Tap/Drag/Flick 1. For a short/zero-length hold the tail event never judges
+// before the head: if endTime passes while the head is still unjudged, the tail
+// waits and resolves right after the head (or at the head's miss deadline).
 //
 // Autoplay: every non-fake note is auto Perfect at its hit time; holds are
 // auto-held through the tail; manual input is ignored. Drags are auto Perfect in
@@ -112,6 +114,11 @@ public:
     void reset(bool autoplay);
     void advanceTo(double songTime);
     void onInput(const InputEvent& input);
+    // Pause/resume helper: clear every physical slot binding without judging
+    // any hold tail. Holds that were being held keep their holding state and
+    // complete when their tail time is reached; callers must also stop calling
+    // advanceTo()/onInput() while paused and clear their own input state.
+    void dropInputBindings();
     // Drain every pending automatic event (unhit heads become Miss, held holds
     // complete to Perfect, Drags auto-hit) so finished() becomes true.
     void finish();

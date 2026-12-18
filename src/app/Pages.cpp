@@ -8,6 +8,7 @@
 #include "app/App.hpp"
 #include "app/PathUtil.hpp"
 #include "core/Motion.hpp"
+#include "core/Version.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -132,7 +133,7 @@ void App::drawSidebar(double now) {
     renderer_.fillCircle({padX + 4.0f, bottom + 9.0f}, 3.5f, statusColor);
     renderer_.drawText("音频时钟 · 确定性判定", padX + 14.0f, bottom + 2.0f,
         TextStyle{.size = 11.0f, .color = theme_.textSecondary});
-    renderer_.drawText("v0.1.0", padX, bottom + 24.0f,
+    renderer_.drawText(std::string("v") + rb::kVersionString, padX, bottom + 24.0f,
         TextStyle{.size = 11.0f, .color = theme_.textTertiary});
     renderer_.drawText("非官方 · 非商业", kSidebarW - padX, bottom + 24.0f,
         TextStyle{.size = 11.0f, .color = theme_.textTertiary, .align = TextAlign::Right});
@@ -705,7 +706,7 @@ void App::drawAboutPage(double now, const Rect& content) {
         const Rect verPill{card.x + 126.0f + titleW + 14.0f, card.y + 34.0f, 66.0f, 24.0f};
         renderer_.fillRoundRect(verPill, 12.0f, theme_.accentSubtle);
         renderer_.strokeRoundRect(verPill, 12.0f, withAlpha(theme_.accent, 0.35f), 1.0f);
-        renderer_.drawText("v0.1.0", verPill.centerX(), verPill.centerY(),
+        renderer_.drawText(std::string("v") + rb::kVersionString, verPill.centerX(), verPill.centerY(),
             TextStyle{.size = 11.0f, .weight = FontWeight::SemiBold, .color = theme_.accent,
                 .align = TextAlign::Center, .valign = TextVAlign::Middle});
         renderer_.drawText("个人 · 非官方 · 非商业的 Windows 原生 Phigros 读谱器", card.x + 126.0f, card.y + 68.0f,

@@ -1,0 +1,12 @@
+name: "星遗物 - Relics of Stars"
+author: narase_KASI
+hitFx: [8, 8]
+holdAtlas: [70, 130]
+holdAtlasMH: [70, 430]
+hitFxDuration: 0.45
+hitFxScale: 1.3
+hitFxRotate: true
+holdCompact: true
+hideParticles: true
+colorPerfect: 0xFFD480
+colorGood: 0x89BEDC

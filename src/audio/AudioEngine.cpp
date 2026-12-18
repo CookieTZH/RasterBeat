@@ -35,6 +35,11 @@ std::uint64_t consumedFrames(std::uint64_t submittedBytes, int queuedBytes) {
     return (submittedBytes - queued) / static_cast<std::uint64_t>(kFrameBytes);
 }
 
+std::string pathToUtf8(const std::filesystem::path& path) {
+    const std::u8string u8 = path.u8string();
+    return std::string(u8.begin(), u8.end());
+}
+
 } // namespace
 
 // All mutable audio state lives here. The audio callback (SDL audio thread) and
@@ -308,7 +313,7 @@ bool AudioEngine::load(const std::filesystem::path& audioPath, double fallbackDu
         // with the frames consumed by the audio device for fallbackDurationSec.
         newFallback = true;
         newDuration = fallbackDurationSec;
-        newError = !decodedOk ? decodeError : std::string("Audio file contains no decodable frames: ") + audioPath.string();
+        newError = !decodedOk ? decodeError : std::string("Audio file contains no decodable frames: ") + pathToUtf8(audioPath);
         if (newError.empty()) newError = "Audio decode failed; using silent fallback.";
     }
 
@@ -363,11 +368,21 @@ bool AudioEngine::startAt(double songTimeSec) {
             startFrame = static_cast<std::uint64_t>(frame);
     }
 
-    const bool wasPlaying = d.state.load(std::memory_order_acquire) == State::Playing;
+    const State previousState = d.state.load(std::memory_order_acquire);
+    const bool wasPlaying = previousState == State::Playing;
+
+    // Resume the device *before* touching the stream state. If the device
+    // cannot be resumed, the engine is left exactly as it was (Paused keeps
+    // its frozen position, Stopped stays Stopped) as promised by the header.
+    if (!wasPlaying && !SDL_ResumeAudioStreamDevice(s)) {
+        d.setError(std::string("SDL_ResumeAudioStreamDevice failed: ") + SDL_GetError());
+        return false;
+    }
 
     d.lockStream(s);
     if (!SDL_ClearAudioStream(s)) {
         d.unlockStream(s);
+        if (!wasPlaying) Impl::pauseDevice(s); // restore the previous paused/stopped device
         d.setError(std::string("SDL_ClearAudioStream failed: ") + SDL_GetError());
         return false;
     }
@@ -379,20 +394,6 @@ bool AudioEngine::startAt(double songTimeSec) {
     d.state.store(State::Playing, std::memory_order_release);
     d.unlockStream(s);
 
-    if (!wasPlaying && !SDL_ResumeAudioStreamDevice(s)) {
-        // Keep the engine honest: no device, no clock. Revert to Stopped at t.
-        d.setError(std::string("SDL_ResumeAudioStreamDevice failed: ") + SDL_GetError());
-        d.lockStream(s);
-        SDL_ClearAudioStream(s);
-        d.cursor = 0;
-        d.submittedBytes = 0;
-        d.anchorFrames = 0;
-        d.baseTime = t;
-        d.frozenTime = t;
-        d.state.store(State::Stopped, std::memory_order_release);
-        d.unlockStream(s);
-        return false;
-    }
     // A successful startAt/resume does not clear lastError: a silent fallback
     // reported by load() (or a previous failure) must stay visible to the app.
     return true;

@@ -23,12 +23,10 @@ CMakeUserPresets.json
 # Keep vendor runtime + test fixtures out of the repository
 /build_*/mesa/
 
-# Local development-only community resource packs (copied from D:\RasterBeat\assets\presets).
-# They are personal community works and are NOT redistributed with the repository;
-# see assets/NOTICE-来源与许可.md and assets/presets/README.md. RasterBeat runs
-# without them (built-in Fluent drawing); users may drop packs into
-# <prefs>/respacks or assets/presets locally.
-/assets/presets/
+# Community resource packs under assets/presets/ are tracked in the repository
+# and shipped with dev builds (see assets/NOTICE-来源与许可.md and
+# assets/presets/README.md). RasterBeat also still runs without them (built-in
+# Fluent drawing); users may drop packs into <prefs>/respacks locally.
 
 # Manifest written into a USB backup copy by scripts/backup-usb.ps1.
 /backup-manifest.txt

@@ -7,6 +7,7 @@
 
 #include "app/PathUtil.hpp"
 #include "core/Motion.hpp"
+#include "core/Version.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -100,7 +101,7 @@ bool App::openLog() {
     log_.open(target, std::ios::binary | std::ios::trunc);
     logOpen_ = log_.is_open();
     if (logOpen_) {
-        log("RasterBeat v0.1.0");
+        log(std::string("RasterBeat v") + rb::kVersionString);
         log("log file: " + pathToUtf8(target));
     }
     return logOpen_;
@@ -188,6 +189,10 @@ bool App::initWindow() {
     bool existed = false;
     settingsLoadFailed_ = !loadSettings(paths_.settingsFile, settings_, existed, &settingsLoadError_);
     if (settingsLoadFailed_) log("[settings] load failed: " + settingsLoadError_);
+    if (!existed) {
+        // First run: seed "reduce motion" from the Windows animation preference.
+        settings_.reduceMotion = platform::systemPrefersReducedMotion();
+    }
     log("[settings] " + pathToUtf8(paths_.settingsFile) + " existed=" + (existed ? "yes" : "no") +
         " theme=" + settings_.theme + " speed=" + std::to_string(settings_.noteSpeed) +
         " offset=" + std::to_string(settings_.audioOffsetMs) + " volume=" + std::to_string(settings_.volume) +
@@ -406,6 +411,9 @@ Texture* App::texture(const fs::path& path, bool blur) {
     } else {
         created = renderer_.loadTexture(pathToUtf8(path));
     }
+    // Do not cache failed loads: the file may be fixed or appear later (for
+    // example after dropping a pack in while the app is running).
+    if (!created.valid()) return nullptr;
     auto result = textures_.emplace(key, std::move(created));
     return &result.first->second;
 }
@@ -433,8 +441,10 @@ void App::refreshPacks(bool announce) {
             log("[respack] local presets dir not present: " + pathToUtf8(paths_.presetsDir));
         }
         const std::size_t presetCount = scanned.size();
+        std::size_t userPackCount = 0;
         if (isDirectory(paths_.respacksDir)) {
             for (auto& pack : respack::scanPacks(paths_.respacksDir, &issues)) {
+                ++userPackCount;
                 bool replaced = false;
                 for (auto& existing : scanned) {
                     if (existing.id == pack.id) {
@@ -449,11 +459,14 @@ void App::refreshPacks(bool announce) {
             log("[respack] user respacks dir not available: " + pathToUtf8(paths_.respacksDir));
         }
         log("[respack] scanned: " + std::to_string(presetCount) + " from presets + " +
-            std::to_string(scanned.size() - presetCount) + " user -> " + std::to_string(scanned.size()) + " packs");
+            std::to_string(userPackCount) + " user -> " + std::to_string(scanned.size()) + " packs");
     } catch (const std::exception& e) {
         log(std::string("[respack] scan failed: ") + e.what());
     }
     packs_ = std::move(scanned);
+    // Packs may have been added/removed or their images replaced; drop cached
+    // textures at the next frame boundary (never mid-frame while batches exist).
+    texturesDirty_ = true;
     log("[respack] presets dir: " + pathToUtf8(paths_.presetsDir) + " | user dir: " + pathToUtf8(paths_.respacksDir));
     for (const auto& pack : packs_) {
         log("[respack]   " + pack.id + " | " + pack.name + " | " + pack.author + " | textures=" +
@@ -462,11 +475,15 @@ void App::refreshPacks(bool announce) {
     for (const auto& issue : issues) log("[respack] issue: " + issue);
 
     if (!activePackId_.empty() && activePack() == nullptr) {
-        log("[respack] active pack '" + activePackId_ + "' is no longer available; falling back to built-in drawing");
-        packNotice_ = "未找到资源包「" + activePackId_ + "」，已回退内置绘制";
+        const std::string missing = activePackId_;
+        log("[respack] active pack '" + missing + "' is no longer available; falling back to built-in drawing");
+        packNotice_ = "未找到资源包「" + missing + "」，已回退内置绘制";
         activePackId_.clear();
-        if (settings_.resourcePack == activePackId_) {
-            // keep settings in sync only if the missing pack came from settings
+        if (settings_.resourcePack == missing) {
+            // The saved pack disappeared: drop it from the persisted settings so
+            // the next launch falls back to built-in drawing without a notice loop.
+            settings_.resourcePack.clear();
+            markSettingsDirty(clock_);
         }
     }
     if (announce) {
@@ -508,9 +525,10 @@ Texture* App::packTexture(const respack::ResourcePack& pack, const char* key) {
 
 void App::selectPack(const std::string& id) {
     if (id == activePackId_) {
-        // Clicking the already-active pack still persists it if it only came
-        // from --pack and differs from the saved setting.
-        if (cli_.pack.empty() && settings_.resourcePack != id) {
+        // Clicking the already-active pack persists it even if it was only
+        // activated through --pack for this run and differs from the saved
+        // setting (an explicit user click is a save request, not the CLI override).
+        if (settings_.resourcePack != id) {
             settings_.resourcePack = id;
             markSettingsDirty(clock_);
             saveSettingsNow();
@@ -901,9 +919,17 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
 
 void App::pausePlay() {
     if (page_ != Page::Play || overlay_ != Overlay::None || playPaused_ || playResult_ || !playSession_) return;
-    const double chartTime = audio_.songTime() - playOffsetSec_;
-    releaseGameInputs(chartTime);
+    // Freeze the audio clock first, then read the frozen time so the session,
+    // the visual time and the audio position all stop at the same instant.
     audio_.pause();
+    const double chartTime = audio_.songTime() - playOffsetSec_;
+    // Drop the physical input bindings WITHOUT synthesising key/pointer-up
+    // events: pausing must not turn an in-progress Hold into a premature
+    // release (which would cause a tail Miss).
+    playSession_->dropInputBindings();
+    gameKeySent_.fill(false);
+    playPointerActive_ = false;
+    touchActive_.clear();
     playPaused_ = true;
     overlay_ = Overlay::Pause;
     playVisualTime_ = chartTime;
@@ -1207,6 +1233,12 @@ void App::handleEvent(const SDL_Event& event, double now) {
 // ===========================================================================
 
 void App::frame(double now) {
+    // Drop stale GPU textures only at a frame boundary: no vertex batch can
+    // still reference them here.
+    if (texturesDirty_) {
+        texturesDirty_ = false;
+        textures_.clear();
+    }
     // Build the per-frame UI input from the accumulated event edges. Play input
     // (keys / pointer / touch) is forwarded to GameSession directly in
     // handleEvent() with the audio clock at the moment of the event; UI widgets

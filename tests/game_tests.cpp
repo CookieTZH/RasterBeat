@@ -748,6 +748,23 @@ void test_hold_normal() {
         CHECK_INT(s.records().size(), 2);
         CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
     }
+    // Pausing mid-hold: dropInputBindings() clears the physical slot binding but
+    // keeps the hold alive; the tail still completes to Perfect and a release of
+    // the old slot (if a release event is delivered anyway) changes nothing.
+    {
+        const Chart chart = buildChart({hold(2.0, 0.5)});
+        GameSession s(chart, false);
+        press(s, 2.000, 0);
+        CHECK_TRUE(s.states()[0].holding);
+        s.dropInputBindings();
+        CHECK_TRUE(s.states()[0].holding);
+        CHECK_INT(s.states()[0].slot, -1);
+        release(s, 2.100, 0); // slot no longer bound -> ignored, no Miss
+        CHECK_INT(s.records().size(), 1);
+        s.advanceTo(2.5);
+        CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 2.5, 0.0);
+        CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
+    }
     // Good head (offset +100 ms): holding through gives a Perfect tail; the
     // result is FC (no Bad/Miss) but not AP; accuracy = (1 + 0.65) / 2 = 0.825.
     {
@@ -895,21 +912,35 @@ void test_hold_short() {
         CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
     }
     // Zero-length hold (holdTime == 0): head and tail are two judgement points at
-    // the same hit time; pressing at note.time yields Perfect head + Perfect tail.
+    // the same hit time; pressing at note.time resolves both immediately
+    // (head first, then tail) as Perfect.
     {
         const Chart chart = buildChart({hold(2.0, 0.0)});
         CHECK_INT(chart.totalJudgements(), 2);
         GameSession s(chart, false);
         press(s, 2.000, 0);
-        CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
-        CHECK_TRUE(s.states()[0].headJudged);
-        CHECK_TRUE(!s.states()[0].tailJudged); // tail event is a hair after the head
-        s.advanceTo(2.001);
         CHECK_INT(s.records().size(), 2);
-        CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 2.000000001, 0.000000001);
-        CHECK_TRUE(s.states()[0].tailJudged && !s.states()[0].holding);
+        CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
+        CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 2.000, 0.0);
+        CHECK_TRUE(s.states()[0].headJudged);
+        CHECK_TRUE(s.states()[0].tailJudged);
+        CHECK_TRUE(!s.states()[0].holding);
+        s.advanceTo(2.001); // the scheduled tail event is a no-op
+        CHECK_INT(s.records().size(), 2);
         release(s, 2.010, 0);
         CHECK_INT(s.records().size(), 2);
+        CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
+    }
+    // Zero-length hold pressed slightly late (1 microsecond after note.time):
+    // the tail event fires before the head but is deferred, so the press still
+    // produces head + tail Perfect (the old engine judged the tail Miss first).
+    {
+        const Chart chart = buildChart({hold(2.0, 0.0)});
+        GameSession s(chart, false);
+        press(s, 2.000001, 0);
+        CHECK_INT(s.records().size(), 2);
+        CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000001, 0.000001);
+        CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 2.000001, 0.000001);
         CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
     }
     // Zero-length hold, pressed and released at the same instant: the release
@@ -926,46 +957,47 @@ void test_hold_short() {
         CHECK_INT(s.records().size(), 2);
         CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
     }
-    // Zero-length hold never pressed: tail Miss at its (hair-late) tail time,
-    // head Miss at the head deadline; both Miss.
+    // Zero-length hold never pressed: the deferred tail resolves together with
+    // the head Miss at the head deadline (head first, then tail).
     {
         const Chart chart = buildChart({hold(2.0, 0.0)});
         GameSession s(chart, false);
-        s.advanceTo(2.1); // tail already missed, head deadline not yet reached
-        CHECK_INT(s.records().size(), 1);
-        CHECK_RECORD(s, 0, Judgement::Miss, true, 0, 2.000000001, 0.000000001);
+        s.advanceTo(2.1); // tail event fired but was deferred; head deadline not reached
+        CHECK_INT(s.records().size(), 0);
+        CHECK_TRUE(!s.states()[0].headJudged && !s.states()[0].tailJudged);
         s.advanceTo(2.2); // head deadline 2.1800001
         CHECK_INT(s.records().size(), 2);
-        CHECK_RECORD(s, 1, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        CHECK_RECORD(s, 1, Judgement::Miss, true, 0, 2.1800001, 0.1800001);
         CHECK_RESULT(s, makeResult(0, 0, 0, 2, 0, 0, 0, 0.0, false, false, false));
     }
-    // Zero-length hold pressed late (after its tail time): the tail has already
-    // been missed; the head can still be judged in its own window.
+    // Zero-length hold pressed late (after its nominal tail time, inside the
+    // head window): the deferred tail resolves with the head, ordered head ->
+    // tail, both Perfect at the input time.
     {
         const Chart chart = buildChart({hold(2.0, 0.0)});
         GameSession s(chart, false);
         press(s, 2.050, 0);
         CHECK_INT(s.records().size(), 2);
-        CHECK_RECORD(s, 0, Judgement::Miss, true, 0, 2.000000001, 0.000000001);
-        CHECK_RECORD(s, 1, Judgement::Perfect, false, 0, 2.050, 0.050);
+        CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.050, 0.050);
+        CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 2.050, 0.050);
         CHECK_TRUE(!s.states()[0].holding);
-        // Tail Miss (combo 0) is recorded first, then the late head Perfect
-        // (combo 1): maxCombo 1, current combo 1.
-        CHECK_RESULT(s, makeResult(1, 0, 0, 1, 1, 1, 500000, 0.5, false, false, false));
+        CHECK_RESULT(s, makeResult(2, 0, 0, 0, 2, 2, 1000000, 1.0, true, true, true));
     }
-    // A 100 ms hold pressed after its end (at +150 ms): the tail was missed at
-    // endTime while the head was still pending; the head is then Good.
+    // A 100 ms hold pressed after its end (at +150 ms): the head is Good, the
+    // tail is Miss because the hold interval was never held; records stay in
+    // head -> tail order at the input time.
     {
         const Chart chart = buildChart({hold(2.0, 0.1)});
         GameSession s(chart, false);
         press(s, 2.150, 0);
         CHECK_INT(s.records().size(), 2);
-        CHECK_RECORD(s, 0, Judgement::Miss, true, 0, 2.100, 0.0);
-        CHECK_RECORD(s, 1, Judgement::Good, false, 0, 2.150, 0.150);
+        CHECK_RECORD(s, 0, Judgement::Good, false, 0, 2.150, 0.150);
+        CHECK_RECORD(s, 1, Judgement::Miss, true, 0, 2.150, 0.050);
         CHECK_TRUE(!s.states()[0].holding);
-        // Tail Miss (combo 0) first, then the head Good (combo 1): maxCombo 1.
+        // Head Good (combo 1, maxCombo 1) then tail Miss (combo 0):
         // accuracy = (0 + 0.65) / 2 = 0.325 -> score 325000.
-        CHECK_RESULT(s, makeResult(0, 1, 0, 1, 1, 1, 325000, 0.325, false, false, false));
+        CHECK_RESULT(s, makeResult(0, 1, 0, 1, 1, 0, 325000, 0.325, false, false, false));
     }
 }
 

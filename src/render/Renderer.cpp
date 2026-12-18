@@ -476,12 +476,12 @@ struct Renderer::Impl {
     }
 
     // ------------------------------------------------------------------ emit
+    // Note: capacity is managed per primitive by the callers (reserveVerts),
+    // never per vertex here. Flushing in the middle of a primitive used to
+    // split a quad and corrupt the triangle topology of the following batch.
     void put(float lx, float ly, float px, float py, float u, float v, const Color& c1, const Color& c2, float mode,
         float radius, float stroke, float aux, float hx, float hy, float arc0 = 0.0f, float arc1 = 0.0f) {
-        if (opacity <= 0.0f || verts.size() + 6 > kMaxVerts) {
-            if (opacity <= 0.0f) return;
-            flush();
-        }
+        if (opacity <= 0.0f) return;
         if (pixelW <= 0 || pixelH <= 0) return;
         const Vec2 sp = applyXf({px, py});
         Vtx vt{};
@@ -513,6 +513,7 @@ struct Renderer::Impl {
     void emitTri(int i0, int i1, int i2, const float* lx, const float* ly, const float* px, const float* py,
         const Color& c1, const Color& c2, float mode, float radius, float stroke, float aux, float hx, float hy,
         float arc0 = 0.0f, float arc1 = 0.0f) {
+        reserveVerts(3);
         const int idx[3] = {i0, i1, i2};
         for (const int i : idx) {
             put(lx[i], ly[i], px[i], py[i], 0.0f, 0.0f, c1, c2, mode, radius, stroke, aux, hx, hy, arc0, arc1);
@@ -622,6 +623,7 @@ struct Renderer::Impl {
             us[i] = u0 + (lxs[i] + hx) / w * (u1 - u0);
             vs[i] = v0 + (lys[i] + hy) / h * (v1 - v0);
         }
+        reserveVerts(6);
         const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
         for (const auto& tri : tris) {
             for (const int i : tri) {
@@ -1334,11 +1336,19 @@ struct Renderer::Impl {
         for (int i = 0; i < 4; ++i) {
             px[i] = c.x + lxs[i] * cs - lys[i] * sn;
             py[i] = c.y + lxs[i] * sn + lys[i] * cs;
-            us[i] = u0 + (lxs[i] + hx) / (2.0f * hx) * (u1 - u0);
-            vs[i] = v0 + (lys[i] + hy) / (2.0f * hy) * (v1 - v0);
+            // The quad is expanded by kAaPad for the antialiased SDF edge, but
+            // UVs of a sub-rectangle (atlases) must stay inside the source
+            // rectangle so the pad never samples the neighbouring atlas frame.
+            const float cu0 = std::min(u0, u1);
+            const float cu1 = std::max(u0, u1);
+            const float cv0 = std::min(v0, v1);
+            const float cv1 = std::max(v0, v1);
+            us[i] = std::clamp(u0 + (lxs[i] + hx) / (2.0f * hx) * (u1 - u0), cu0, cu1);
+            vs[i] = std::clamp(v0 + (lys[i] + hy) / (2.0f * hy) * (v1 - v0), cv0, cv1);
         }
         bindTexture(texId);
         const float rad = std::max(0.0f, o.radius);
+        reserveVerts(6);
         const int tris[2][3] = {{0, 1, 2}, {0, 2, 3}};
         for (const auto& tri : tris) {
             for (const int i : tri) {

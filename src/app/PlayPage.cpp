@@ -132,8 +132,15 @@ void App::drawStage(double /*now*/) {
         for (int k = 0; k < 3; ++k) {
             const respack::PackTexture* entry = pack->texture(noteKeys[k]);
             if (entry == nullptr) continue;
-            const float aspect = respack::noteAspectRatio(*entry);
             Texture* tex = packTexture(*pack, noteKeys[k]);
+            // Prefer the real loaded texture dimensions. Packs dropped into the
+            // user respacks/ folder have no presets.json, so their declared
+            // width/height is 0 until measured; relying on the manifest would
+            // silently disable note art for every user-installed pack.
+            float aspect = respack::noteAspectRatio(*entry);
+            if (tex != nullptr && tex->width() > 0 && tex->height() > 0) {
+                aspect = static_cast<float>(tex->width()) / static_cast<float>(tex->height());
+            }
             if (tex != nullptr && aspect > 0.05f) {
                 packNoteTex[k] = tex;
                 packNoteAspect[k] = aspect;
@@ -333,7 +340,8 @@ void App::drawStage(double /*now*/) {
             drawBar(u, vTail, noteW * 0.74f, headH * 0.72f, alpha * 0.92f, 0.6f);
         }
     }
-    renderer_.popClip();
+    // Keep the stage clip active while drawing hit effects below so effects
+    // near the stage edge do not bleed into the HUD or letterbox area.
 
     // ---- hit effects from the GameSession record stream ---------------------
     // Each record carries judgement time and the note index; the effect is
@@ -405,6 +413,10 @@ void App::drawStage(double /*now*/) {
             }
             continue;
         }
+        // A pack is active for Perfect/Good: once its own hit effect has
+        // finished, stop — otherwise the short built-in ring would play as an
+        // unwanted second effect during the pack animation tail.
+        if (hasPackFx && hitLike) continue;
 
         // ---- built-in effect (also the fallback for Bad/Miss and missing pack art)
         if (age >= 0.42) continue;
@@ -436,6 +448,7 @@ void App::drawStage(double /*now*/) {
             renderer_.drawRing({sx, sy}, 9.0f + 15.0f * e, 2.0f * fade, withAlpha(color, 0.42f * fade * lineAlpha));
         }
     }
+    renderer_.popClip();
 }
 
 void App::drawHud(double /*now*/) {

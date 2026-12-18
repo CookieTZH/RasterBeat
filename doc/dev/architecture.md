@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
 >
 > 对应代码 `src/`、`CMakeLists.txt`
 
@@ -106,7 +106,7 @@ App 帧循环（每个 SDL 事件循环帧）
 
 ## 资源包
 
-`src/respack` 是独立于渲染的业务层：解析 `info.yml`、扫描 `presets` 目录、计算 hit_fx / hold 图集 UV 与判定色；不依赖 SDL/OpenGL。资源包放在本地 `assets/presets`（已 `.gitignore`）或用户 `respacks/`，不随公开仓库分发；具体行为与版权边界见[资源包指南](../guides/resource-pack-guide.md)与 `assets/NOTICE-来源与许可.md`。
+`src/respack` 是独立于渲染的业务层：解析 `info.yml`、扫描 `presets` 目录、计算 hit_fx / hold 图集 UV 与判定色；不依赖 SDL/OpenGL。资源包放在 `assets/presets`（自 v0.1.0dev3 起随仓库与发行包分发）或用户 `respacks/`；具体行为与署名/来源说明见[资源包指南](../guides/resource-pack-guide.md)与 `assets/NOTICE-来源与许可.md`。
 
 ## 构建与测试
 

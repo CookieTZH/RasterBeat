@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -182,29 +183,40 @@ double probeOgg(const fs::path& path, std::uint64_t fileSize) {
     std::vector<unsigned char> tail;
     if (!readRange(path, fileSize - tailLen, static_cast<std::size_t>(tailLen), tail) || tail.size() < 28) return 0.0;
     // Walk backwards to the last Ogg page and read its granule position.
-    for (std::size_t i = tail.size() - 27; i-- > 0;) {
-        if (tail[i] != 'O' || tail[i + 1] != 'g' || tail[i + 2] != 'g' || tail[i + 3] != 'S') continue;
-        if (tail[i + 4] != 0) continue;
-        const std::uint64_t granule = le64(tail.data() + i + 6);
-        if (granule == 0xFFFFFFFFFFFFFFFFull || granule == 0) continue;
-        const double duration = static_cast<double>(granule) / sampleRate;
-        if (duration > 0.0 && duration < 1.0e7) return duration;
-        break;
+    // The loop includes the very last possible header position
+    // (tail.size() - 27) instead of stopping one byte early.
+    for (std::size_t i = tail.size() - 27;; --i) {
+        if (i + 27 <= tail.size() && tail[i] == 'O' && tail[i + 1] == 'g' && tail[i + 2] == 'g' &&
+            tail[i + 3] == 'S' && tail[i + 4] == 0) {
+            const std::uint64_t granule = le64(tail.data() + i + 6);
+            if (granule != 0xFFFFFFFFFFFFFFFFull && granule != 0) {
+                const double duration = static_cast<double>(granule) / sampleRate;
+                if (duration > 0.0 && duration < 1.0e7) return duration;
+            }
+        }
+        if (i == 0) break;
     }
     return 0.0;
 }
 
 double probeMp3(const fs::path& path, std::uint64_t fileSize) {
-    std::vector<unsigned char> buf;
-    if (!readRange(path, 0, 131072, buf) || buf.size() < 4) return 0.0;
-    std::size_t pos = 0;
-    if (buf.size() >= 10 && std::memcmp(buf.data(), "ID3", 3) == 0) {
-        const std::size_t tagSize = (static_cast<std::size_t>(buf[6] & 0x7F) << 21) |
-                                    (static_cast<std::size_t>(buf[7] & 0x7F) << 14) |
-                                    (static_cast<std::size_t>(buf[8] & 0x7F) << 7) |
-                                    static_cast<std::size_t>(buf[9] & 0x7F);
-        pos = 10 + tagSize;
+    // Parse the optional ID3v2 header first, then read the MPEG frames from the
+    // real start offset. A fixed 128 KiB read from 0 used to miss every MP3
+    // whose embedded cover art pushed the ID3 tag past the buffer.
+    std::uint64_t startOffset = 0;
+    std::vector<unsigned char> head;
+    if (readRange(path, 0, 10, head) && head.size() >= 10 && std::memcmp(head.data(), "ID3", 3) == 0) {
+        const std::uint64_t tagSize = (static_cast<std::uint64_t>(head[6] & 0x7F) << 21) |
+                                      (static_cast<std::uint64_t>(head[7] & 0x7F) << 14) |
+                                      (static_cast<std::uint64_t>(head[8] & 0x7F) << 7) |
+                                      static_cast<std::uint64_t>(head[9] & 0x7F);
+        startOffset = 10 + tagSize;
+        if (head[5] & 0x10) startOffset += 10; // ID3v2.4 footer
+        if (startOffset >= fileSize) return 0.0;
     }
+    std::vector<unsigned char> buf;
+    if (!readRange(path, startOffset, 131072, buf) || buf.size() < 4) return 0.0;
+    std::size_t pos = 0;
     static const int kBitrates[2][16] = {
         {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0},
         {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0}};
@@ -236,7 +248,8 @@ double probeMp3(const fs::path& path, std::uint64_t fileSize) {
                             if (frames > 0) return static_cast<double>(frames) * samplesPerFrame / sampleRate;
                         }
                     }
-                    const std::uint64_t audioBytes = fileSize > pos ? fileSize - pos : 0;
+                    const std::uint64_t audioStart = startOffset + pos;
+                    const std::uint64_t audioBytes = fileSize > audioStart ? fileSize - audioStart : 0;
                     return static_cast<double>(audioBytes) * 8.0 / static_cast<double>(bitrate);
                 }
             }
@@ -791,9 +804,25 @@ std::string successMessage(const LibraryEntry& entry, bool renamed) {
 // zip helpers
 // ---------------------------------------------------------------------------
 
+// Windows device names are special even with an extension ("CON.txt", "NUL.log").
+bool isWindowsReservedComponent(const std::string& component) {
+    std::string base = component;
+    const std::size_t dot = base.find('.');
+    if (dot != std::string::npos) base.resize(dot);
+    std::string upper;
+    upper.reserve(base.size());
+    for (const unsigned char c : base) upper.push_back(static_cast<char>(std::toupper(c)));
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL") return true;
+    if (upper.size() == 4 && (upper.rfind("COM", 0) == 0 || upper.rfind("LPT", 0) == 0) && upper[3] >= '1' &&
+        upper[3] <= '9')
+        return true;
+    return false;
+}
+
 // Validates an archive entry name and converts it to a normalized relative
 // path with '/' separators. Rejects absolute paths, drive letters, ".."
-// components, colons (drive / ADS), control characters and empty names.
+// components (including Windows' trailing-space/dot variants), reserved device
+// names, colons (drive / ADS), control characters and empty names.
 bool normalizeArchivePath(const std::string& raw, std::string& normalized, std::string& reason) {
     normalized.clear();
     if (raw.empty()) {
@@ -825,7 +854,21 @@ bool normalizeArchivePath(const std::string& raw, std::string& normalized, std::
                 reason = "包含上级目录引用 (..)";
                 return false;
             }
-            if (component != "." && !component.empty()) {
+            if (!component.empty() && component != ".") {
+                // Win32 strips trailing spaces and dots from a path segment, so
+                // ".. " / ".. ." would act as ".." after extraction. Reject any
+                // segment with that shape instead of only the exact "..".
+                const char last = component.back();
+                std::string trimmed = component;
+                while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '.')) trimmed.pop_back();
+                if (trimmed.empty() || trimmed == "." || trimmed == ".." || last == ' ' || last == '.') {
+                    reason = "文件名包含 Windows 不安全的结尾空格/点或上级目录引用";
+                    return false;
+                }
+                if (isWindowsReservedComponent(component)) {
+                    reason = "文件名使用了 Windows 保留设备名";
+                    return false;
+                }
                 if (component.find(':') != std::string::npos) {
                     reason = "文件名包含冒号";
                     return false;
@@ -898,14 +941,15 @@ void ChartLibrary::rescan() {
         if (root.empty() || !fs::is_directory(root, ec)) return;
 
         // The root itself can be a single chart package (e.g. bundledChartsDir
-        // pointing straight at assets/charts/<id>).
+        // pointing straight at assets/charts/<id>). Still continue into its
+        // subdirectories: the user library root is allowed to hold both a loose
+        // chart and imported chart subfolders.
         if (isPackageCandidate(root)) {
             PackageProbe self = buildEntryFromDir(root, root, prefix, readOnly, limits_);
-            if (self.ok) {
+            if (self.ok)
                 entries_.push_back(std::move(self.entry));
-                return;
-            }
-            scanIssues_.push_back({root, self.error});
+            else
+                scanIssues_.push_back({root, self.error});
         }
 
         // One directory = one package; wrapper directories are descended into.
@@ -929,10 +973,15 @@ void ChartLibrary::rescan() {
             for (const auto& sub : subdirs) {
                 if (isPackageCandidate(sub)) {
                     PackageProbe probe = buildEntryFromDir(sub, root, prefix, readOnly, limits_);
-                    if (probe.ok)
+                    if (probe.ok) {
                         entries_.push_back(std::move(probe.entry));
-                    else
+                    } else {
                         scanIssues_.push_back({sub, probe.error});
+                        // A wrapper folder may contain an info.txt/non-chart JSON
+                        // at its top level and real chart packages below it; keep
+                        // descending so those charts are not lost.
+                        scanDir(sub, depth + 1);
+                    }
                 } else {
                     scanDir(sub, depth + 1);
                 }
@@ -1079,6 +1128,7 @@ ImportResult ChartLibrary::importPackage(const std::filesystem::path& package) {
         std::uint64_t size = 0;
     };
     std::vector<ZipFile> entries;
+    std::unordered_set<std::string> seenNames;
     std::uint64_t totalDeclared = 0;
     const mz_uint fileCount = mz_zip_reader_get_num_files(&zip);
     if (fileCount == 0) return importFailure("导入失败：压缩包为空。");
@@ -1098,6 +1148,13 @@ ImportResult ChartLibrary::importPackage(const std::filesystem::path& package) {
         if (stat.m_is_directory) continue; // directory entries are recreated from file paths
         if (normalized.empty())
             return importFailure("导入失败：压缩包包含非法文件名：" + rawName + "。");
+        // Reject duplicate entries (case-insensitively, matching Windows) that
+        // would otherwise silently overwrite each other during extraction.
+        {
+            std::string key = lowerAscii(normalized);
+            if (!seenNames.insert(key).second)
+                return importFailure("导入失败：压缩包包含重复文件：" + rawName + "。");
+        }
         if (stat.m_is_encrypted)
             return importFailure("导入失败：压缩包包含加密文件，暂不支持：" + rawName + "。");
         if (!stat.m_is_supported)

@@ -1,0 +1,9 @@
+name: "像素危机.PixelCrisis."
+author: "XiKeZaI"
+hitFx: [5,4]
+holdAtlas: [30,150]
+holdAtlasMH: [30,150]
+holdKeepHead: true
+holdCompact: true
+colorPerfect: 0xEDB5FF
+colorGood: 0xB3FFD2

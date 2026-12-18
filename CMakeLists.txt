@@ -25,7 +25,13 @@ endif()
 enable_language(RC)
 
 set(RB_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
-set(RB_VERSION "0.1.0")
+# Application version string (shown by --version, the log header and the UI).
+# Keep the numeric part in project(VERSION ...) above; the suffix is the
+# pre-release label (v0.1.0dev3). Exposed to C++ as RB_VERSION
+# (src/core/Version.hpp) and to the resource compiler via version.rc.in.
+set(RB_VERSION "0.1.0dev3")
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/resources/version.rc.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/rb_version.rc @ONLY)
 
 if(NOT DEFINED SDL3_DIR OR SDL3_DIR STREQUAL "")
     set(SDL3_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3/lib/cmake/SDL3"
@@ -104,7 +110,7 @@ option(RASTERBEAT_EMBED_CUSTOM_MANIFEST
 if(RASTERBEAT_EMBED_CUSTOM_MANIFEST)
     set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -DRB_EMBED_CUSTOM_MANIFEST")
 endif()
-set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}/resources")
+set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}/resources -I${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 # Stage runtime files next to the executable: SDL3.dll, assets/ (demo charts,
 # covers, brand icon) and resources/rasterbeat.ico (fallback window icon).
@@ -142,6 +148,16 @@ function(rb_register_test target)
     )
     set_tests_properties(${target} PROPERTIES TIMEOUT ${ARG_TIMEOUT} LABELS "rasterbeat")
 endfunction()
+
+# Fail loudly if a test source disappears: silent skips (the old if(EXISTS)
+# wrappers) could make a broken checkout report "all green" with fewer tests.
+foreach(rb_test_source
+    tests/chart_tests.cpp tests/game_tests.cpp tests/audio_smoke.cpp
+    tests/render_smoke.cpp tests/respack_tests.cpp tests/integration_tests.cpp)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${rb_test_source})
+        message(FATAL_ERROR "RasterBeat: missing test source ${rb_test_source}")
+    endif()
+endforeach()
 
 # T1: chart parser + community library (no SDL / no GUI).
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/chart_tests.cpp)
@@ -214,7 +230,14 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/respack_tests.cpp)
         ${RB_RESPKG_SOURCES}
     )
     target_include_directories(respack_tests PRIVATE ${RB_INCLUDE_DIRS})
-    rb_register_test(respack_tests)
+    # Pass the local presets directory when present so CTest also exercises the
+    # real community packs (they are gitignored, so a clean clone skips only
+    # those and still runs the synthetic checks).
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/presets)
+        rb_register_test(respack_tests ARGS ${CMAKE_CURRENT_SOURCE_DIR}/assets/presets)
+    else()
+        rb_register_test(respack_tests)
+    endif()
 endif()
 
 # T4: integration tests (real demo charts, autoplay, DFJK/Space simulation,

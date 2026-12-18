@@ -1,0 +1,10 @@
+name: "未花主题资源包［第2版］"
+author: 崩坏破碎之境 × White-clove
+hitFx: [20, 3]
+holdAtlas: [140, 225]
+holdAtlasMH: [140, 225]
+hitFxScale: 0.8
+hideParticles: true
+hitFxDuration: 0.8
+colorPerfect: 0xEBD6FC
+colorGood: 0xB1FCFF

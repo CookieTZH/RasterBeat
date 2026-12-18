@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0-dev ｜ 更新 2026-12-16 ｜ 状态 稳定
+> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
 >
 > 对应代码 `scripts/backup-usb.ps1`
 
@@ -15,7 +15,7 @@
 | 内容 | 是否备份 | 说明 |
 | :--- | :--- | :--- |
 | `.git/`、`src/`、`tests/`、`doc/`、`scripts/`、`resources/` | 是 | 源码、测试、文档、截图与脚本 |
-| `assets/` | 是 | 含 `assets/presets/` 本地资源包（不在 Git 仓库，但备份保留） |
+| `assets/` | 是 | 含 `assets/presets/` 社区资源包（自 v0.1.0dev3 起已随仓库与发行包分发） |
 | `build/` | 是 | 可执行文件、`SDL3.dll`、`assets/`、`resources/` 与 Mesa 软渲染 DLL，备份后可直接运行 |
 | `third_party/` | 是 | SDL3、miniaudio、stb、nlohmann/json、miniz 与许可 |
 | `README.md`、`CHANGELOG.md`、`CMakeLists.txt`、`CMakePresets.json`、`.gitignore`、`.gitattributes` | 是 | 构建与仓库配置 |
@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup-usb.ps1
    ```
    退出码 0、PNG 生成且日志含 `[screenshot] OK` 即通过；Mesa DLL 已随 `build/` 复制，无需额外环境变量。
 3. 核对 `backup-manifest.txt` 中关键文件（`build/rasterbeat.exe`、`build/SDL3.dll`、`src/main.cpp`、`assets/charts/neon-raster/chart.json`、`doc/guide.md`、`README.md`）的 SHA256 与源一致。
-4. 备份目录中应存在 `assets/presets/`（本地资源包）与 `doc/img/app/`（截图）；若用于公开分发，先按[素材来源与许可](../../assets/NOTICE-来源与许可.md)移除或替换社区资源包。
+4. 备份目录中应存在 `assets/presets/`（社区资源包，自 v0.1.0dev3 起随仓库与发行包分发）与 `doc/img/app/`（截图）；来源、署名与授权提示见[素材来源与许可](../../assets/NOTICE-来源与许可.md)。
 
 ## 从备份恢复
 
@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup-usb.ps1
 - [ ] 本次新建了唯一时间戳文件夹，未覆盖旧备份。
 - [ ] 文件数、字节数校验通过；关键文件 SHA256 一致；`backup-manifest.txt` 存在。
 - [ ] 备份内 `build/rasterbeat.exe` 的 `--screenshot` 自检通过（或手工按上文命令得到 `[screenshot] OK`）；`build/` 内包含 `SDL3.dll`、`assets/`、`resources/` 与 Mesa DLL。
-- [ ] `assets/presets/` 仅存在于本地/备份，未进入公开 Git 仓库；公开发行前已核实许可。
+- [x] `assets/presets/` 已随仓库与发行包分发（维护者决定）；来源、署名与授权提示已记录在 `assets/NOTICE-来源与许可.md` 与 `presets.json`。
 - [ ] 备份目录不含个人隐私信息、聊天记录、临时截图或测试用户数据。
 
 ## 变更记录

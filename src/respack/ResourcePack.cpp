@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -66,12 +67,34 @@ bool parseNumber(const std::string& raw, double& out) {
     try {
         std::size_t used = 0;
         const double value = std::stod(s, &used);
-        if (used != s.size()) return false;
+        if (used != s.size() || !std::isfinite(value)) return false;
         out = value;
         return true;
     } catch (...) {
         return false;
     }
+}
+
+// Reject absolute / drive-qualified / parent-escaping relative paths from a
+// curated manifest (presets.json) so a manifest cannot point outside its root.
+bool isSafeRelativePath(const std::string& text) {
+    if (text.empty()) return false;
+    if (text[0] == '/' || text[0] == '\\') return false;
+    if (text.size() >= 2 && text[1] == ':') return false;
+    std::string normalized = text;
+    for (char& ch : normalized) {
+        if (ch == '\\') ch = '/';
+    }
+    std::size_t start = 0;
+    while (start <= normalized.size()) {
+        const std::size_t slash = normalized.find('/', start);
+        const std::string component =
+            normalized.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        if (component == "..") return false;
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    return true;
 }
 
 // "0x79FF9F" | "7995295" | "#79FF9F" | 0x79FF9F -> 0x00RRGGBB
@@ -117,6 +140,12 @@ bool parsePair(const std::string& raw, int& a, int& b) {
 }
 
 bool readTextFile(const fs::path& path, std::string& out) {
+    // Bound the descriptor size: a hostile/corrupt pack must not be able to
+    // make the scanner allocate unbounded memory for info.yml / presets.json.
+    constexpr std::uintmax_t kMaxDescriptorBytes = 16u * 1024u * 1024u;
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(path, ec);
+    if (ec || size > kMaxDescriptorBytes) return false;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -139,9 +168,19 @@ void applyKeyValue(const std::string& key, const std::string& value,
         if (parsePair(value, a, b)) { cfg.hitFxCols = a; cfg.hitFxRows = b; }
         else note(issues, "hitFx 不是 [cols, rows]，已用默认 8x7：" + value);
     } else if (key == "hitFxDuration") {
-        if (parseNumber(value, number) && number > 0.0) cfg.hitFxDuration = static_cast<float>(number);
+        // Reject non-positive / non-finite / absurd values (an infinite
+        // duration would keep every hit effect alive forever).
+        if (parseNumber(value, number) && number > 0.0 && number <= 60.0) {
+            cfg.hitFxDuration = static_cast<float>(number);
+        } else {
+            note(issues, "hitFxDuration 不是有效秒数，已用默认：" + value);
+        }
     } else if (key == "hitFxScale") {
-        if (parseNumber(value, number) && number > 0.0) cfg.hitFxScale = static_cast<float>(number);
+        if (parseNumber(value, number) && number > 0.0 && number <= 10.0) {
+            cfg.hitFxScale = static_cast<float>(number);
+        } else {
+            note(issues, "hitFxScale 不是有效倍率，已用默认：" + value);
+        }
     } else if (key == "hitFxRotate") {
         if (parseBool(value, flag)) cfg.hitFxRotate = flag;
     } else if (key == "holdAtlas") {
@@ -217,7 +256,12 @@ void mergeManifestEntry(const json& entry, ResourcePack& pack) {
         pack.author = entry["author"].get<std::string>();
     }
     if (entry.contains("preview") && entry["preview"].is_string()) {
-        pack.previewFile = entry["preview"].get<std::string>();
+        const std::string preview = entry["preview"].get<std::string>();
+        if (isSafeRelativePath(preview)) {
+            pack.previewFile = preview;
+        } else {
+            pack.issues.push_back("presets.json preview 路径不安全，已忽略：" + preview);
+        }
     }
     if (entry.contains("textures") && entry["textures"].is_object()) {
         for (const auto& [key, value] : entry["textures"].items()) {
@@ -258,12 +302,12 @@ fs::path ResourcePack::soundPath(const std::string& key) const {
 
 RenderConfig parseInfoYml(const std::string& text, std::vector<std::string>* issues) {
     RenderConfig cfg;
-    parseLines(text, cfg, nullptr, issues);
+    parseLines(stripBom(text), cfg, nullptr, issues);
     return cfg;
 }
 
 void parseInfoYmlMetadata(const std::string& text, ResourcePack& pack) {
-    parseLines(text, pack.config, &pack, &pack.issues);
+    parseLines(stripBom(text), pack.config, &pack, &pack.issues);
 }
 
 std::optional<ResourcePack> loadPack(const fs::path& dir) {
@@ -309,14 +353,18 @@ std::optional<ResourcePack> loadPack(const fs::path& dir) {
 
 std::vector<ResourcePack> scanPacks(const fs::path& root, std::vector<std::string>* issues) {
     std::vector<ResourcePack> packs;
+    std::vector<fs::path> manifestDirs;
     std::error_code ec;
     if (!fs::is_directory(root, ec) || ec) {
         note(issues, "预设目录不存在：" + utf8(root));
         return packs;
     }
 
-    // Curated manifest first: preserves the designer-chosen order.
+    // Curated manifest first: preserves the designer-chosen order. Loose
+    // subdirectories that the manifest does not list are still scanned (a user
+    // may simply drop a pack folder into assets/presets/).
     std::string manifestText;
+    bool manifestLoaded = false;
     if (readTextFile(root / "presets.json", manifestText)) {
         try {
             const json doc = json::parse(manifestText);
@@ -324,40 +372,60 @@ std::vector<ResourcePack> scanPacks(const fs::path& root, std::vector<std::strin
             if (list.is_array()) {
                 for (const auto& entry : list) {
                     if (!entry.is_object() || !entry.contains("dir") || !entry["dir"].is_string()) continue;
-                    const fs::path dir = root / fs::path(entry["dir"].get<std::string>());
+                    const std::string dirText = entry["dir"].get<std::string>();
+                    if (!isSafeRelativePath(dirText)) {
+                        note(issues, "presets.json dir 路径不安全，已忽略：" + dirText);
+                        continue;
+                    }
+                    const fs::path dir = root / fs::path(dirText);
                     auto pack = loadPack(dir);
                     if (!pack) {
                         note(issues, "presets.json 指向的目录不是有效资源包：" + utf8(dir));
                         continue;
                     }
                     mergeManifestEntry(entry, *pack);
+                    manifestDirs.push_back(fs::absolute(dir, ec).lexically_normal());
                     packs.push_back(std::move(*pack));
                 }
-                if (!packs.empty()) return packs;
-                note(issues, "presets.json 没有可用条目，回退到目录扫描");
+                manifestLoaded = !packs.empty();
+                if (!manifestLoaded) note(issues, "presets.json 没有可用条目，回退到目录扫描");
             }
         } catch (const std::exception& e) {
             note(issues, std::string("presets.json 解析失败，回退到目录扫描：") + e.what());
         }
     }
 
-    for (const auto& entry : fs::directory_iterator(root, ec)) {
-        if (ec) break;
-        if (!entry.is_directory(ec) || ec) continue;
-        auto pack = loadPack(entry.path());
-        if (pack) packs.push_back(std::move(*pack));
+    std::vector<ResourcePack> loose;
+    for (fs::directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        std::error_code sec;
+        if (!it->is_directory(sec) || sec) continue;
+        const fs::path dir = fs::absolute(it->path(), ec).lexically_normal();
+        bool listed = false;
+        for (const fs::path& manifestDir : manifestDirs) {
+            if (manifestDir == dir) {
+                listed = true;
+                break;
+            }
+        }
+        if (listed) continue;
+        auto pack = loadPack(it->path());
+        if (pack) loose.push_back(std::move(*pack));
     }
-    std::sort(packs.begin(), packs.end(), [](const ResourcePack& a, const ResourcePack& b) {
+    std::sort(loose.begin(), loose.end(), [](const ResourcePack& a, const ResourcePack& b) {
         return a.id < b.id;
     });
+    for (auto& pack : loose) packs.push_back(std::move(pack));
     return packs;
 }
 
 IntRect hitFxFrameRect(const RenderConfig& cfg, int imageW, int imageH, int frameIndex) {
     const int cols = std::max(1, cfg.hitFxCols);
     const int rows = std::max(1, cfg.hitFxRows);
-    const int fw = imageW / cols;
-    const int fh = imageH / rows;
+    // Never produce a zero-area frame: callers treat a zero-size source rect
+    // as "use the whole image", which would draw the entire atlas as one frame.
+    const int fw = std::max(1, imageW / cols);
+    const int fh = std::max(1, imageH / rows);
     const int index = std::clamp(frameIndex, 0, cols * rows - 1);
     return IntRect{(index % cols) * fw, (index / cols) * fh, fw, fh};
 }

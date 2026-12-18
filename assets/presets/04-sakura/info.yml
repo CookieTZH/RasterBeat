@@ -1,0 +1,10 @@
+name: "樱.sakura."
+author: XingLuELEC
+description: 发布二创或auto录制时请获得作者同意，发布手元时最好标注一下awa(不强求）打击音效来自：小赵同学
+hitFx: [8, 8]
+holdAtlas: [50, 50]
+holdAtlasMH: [187, 187]
+hitFxDuration: 0.5
+hitFxScale: 1
+colorPerfect: 0xF5A3D0
+colorGood: 0xAE7DE8

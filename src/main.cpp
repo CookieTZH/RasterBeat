@@ -10,6 +10,7 @@
 #define SDL_MAIN_HANDLED
 
 #include "app/App.hpp"
+#include "core/Version.hpp"
 #include "platform/PlatformWin.hpp"
 
 #include <SDL3/SDL.h>
@@ -28,16 +29,30 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.1.0";
 constexpr const char* kSourceDir = RB_SOURCE_DIR;
 
 void enableParentConsole() {
 #ifdef _WIN32
+    // Only attach when stdout/stderr are not already connected to a console,
+    // pipe or redirected file. Reopening them on "CONOUT$" unconditionally used
+    // to throw away output captured by a caller (e.g. `rasterbeat --version >
+    // file`, `$v = & rasterbeat --version`) whenever the parent had a console.
+    auto validHandle = [](DWORD which) {
+        const HANDLE h = GetStdHandle(which);
+        return h != nullptr && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_UNKNOWN;
+    };
+    const bool stdoutOk = validHandle(STD_OUTPUT_HANDLE);
+    const bool stderrOk = validHandle(STD_ERROR_HANDLE);
+    if (stdoutOk && stderrOk) return;
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-        std::freopen("CONOUT$", "w", stdout);
-        std::freopen("CONOUT$", "w", stderr);
-        std::setvbuf(stdout, nullptr, _IONBF, 0);
-        std::setvbuf(stderr, nullptr, _IONBF, 0);
+        if (!stdoutOk) {
+            std::freopen("CONOUT$", "w", stdout);
+            std::setvbuf(stdout, nullptr, _IONBF, 0);
+        }
+        if (!stderrOk) {
+            std::freopen("CONOUT$", "w", stderr);
+            std::setvbuf(stderr, nullptr, _IONBF, 0);
+        }
         SetConsoleOutputCP(CP_UTF8);
     }
 #endif
@@ -227,7 +242,7 @@ namespace rb::app {
 
 std::string usageText() {
     return
-        "RasterBeat v" + std::string(kVersion) + " - 个人、非官方、非商业的 Windows 原生 Phigros 读谱器\n"
+        "RasterBeat v" + std::string(rb::kVersionString) + " - 个人、非官方、非商业的 Windows 原生 Phigros 读谱器\n"
         "\n"
         "用法：\n"
         "  rasterbeat.exe [选项]\n"
@@ -299,7 +314,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (cli.version) {
-        std::printf("RasterBeat v%s\n", kVersion);
+        std::printf("RasterBeat v%s\n", rb::kVersionString);
         std::fflush(stdout);
         return 0;
     }

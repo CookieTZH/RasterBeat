@@ -34,6 +34,9 @@ if (-not $Exe) { $Exe = Join-Path $root "build\rasterbeat.exe" }
 if (-not $OutDir) { $OutDir = Join-Path $root "build\screenshots" }
 if (-not [System.IO.Path]::IsPathRooted($Exe)) { $Exe = Join-Path $root $Exe }
 if (-not [System.IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $root $OutDir }
+# The child process runs with $root as its working directory, so resolve the
+# relative default user dir against $root for Test-Path / Remove-Item too.
+if ($UserDir -and -not [System.IO.Path]::IsPathRooted($UserDir)) { $UserDir = Join-Path $root $UserDir }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 if (-not (Test-Path $Exe)) {
