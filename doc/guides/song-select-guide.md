@@ -89,7 +89,7 @@
 
 - **来源**：`community-01..06` 来自 Phira 社区页面 `https://phira.moe/chart/<id>` / API `https://phira.5wyxi.com/chart/<id>`（2026-12-17 抓取）；每首的 chart id、上传者、标签、评分、原包 URL 与修改说明见各自目录的 `SOURCE.md`。`community-07/08` 为官方 Phigros《Chronologika（天文钟）》IN/HD 谱面与曲绘，取自 `7aGiven/Phigros_Resource` 整理仓库（2026-12-18 加入，本地验证用）。
 - **版权**：6 首 Phira 社区曲为社区用户上传的第三方作品，2 张《Chronologika》为官方 Phigros 谱面/曲绘；均**未获再分发许可**，仅随本地工作区与 U 盘备份保留，不进入公开 Git 仓库、不随安装包发布。社区曲版权归原作者所有，官方谱面/曲绘版权归 Pigeon Games 所有；对外发布前需逐首取得授权或删除替换。详见[素材来源与许可](../../assets/NOTICE-来源与许可.md)。
-- **格式**：6 首 Phira 社区曲均可被当前解析器加载（RPE 1.0.5–1.7 与官方 v3）；`little-explorer` 的谱面 JSON 约 35MB、含 81 条判定线，首次扫描约 1–3s；`GOODWORLD` 音频为 OGG，其余社区曲为 MP3；`Babaroque` 曲绘为 PNG，其余为 JPG。`Chronologika` IN/HD 为官方 v3 格式（IN 776 判定点/约 1.36MB 谱面、HD 456 判定点/约 1.61MB，音频 OGG、曲绘 PNG），用于高难与复杂谱面稳定性验证。
+- **格式**：6 首 Phira 社区曲均可被当前解析器加载（RPE 1.0.5–1.7 与官方 v3）；`little-explorer` 的谱面 JSON 约 35MB、含 81 条判定线，首次扫描约 1–3s；`GOODWORLD` 音频为 OGG，其余社区曲为 MP3；`Babaroque` 曲绘为 PNG，其余为 JPG。`Chronologika` IN/HD 为官方 v3 格式（IN 776 音符 / 858 判定点、约 1.36MB 谱面；HD 456 音符 / 469 判定点、约 1.61MB；音频 OGG、曲绘 PNG），用于高难与复杂谱面稳定性验证。
 - **替换**：若删除 `assets/charts/community-*`，选歌页自动回到 3 首原创；公开 clone 与删除社区目录后的本地行为一致。
 
 ## 命令行与截图
