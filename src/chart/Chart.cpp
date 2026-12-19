@@ -116,16 +116,23 @@ bool endsWithAudio(std::string_view value) {
 
 // Official charts store alpha as 0..1 (1 = fully visible). Some community
 // exporters put 0..255 there, so values clearly outside 0..1 are rescaled.
+// The sign is preserved in -1..1: RPE/Phira reserve a negative alpha for "hide
+// the judge line and every note on it" (0..1 only fades the line; the notes
+// keep rendering), so collapsing negatives to 0 would make the two cases
+// indistinguishable. Note-level alpha keeps working through clamp01 at the
+// call sites that only need an opacity.
 double normalizeAlpha(double value) {
     if (!std::isfinite(value)) return 1.0;
     if (value > 1.5 || value < -0.5) value /= 255.0;
-    return clamp01(value);
+    return std::clamp(value, -1.0, 1.0);
 }
 
-// RPE alpha is always 0..255 (255 = fully visible, 0 = hidden).
+// RPE alpha is authored in -255..255 (255 = fully visible, 0 = judge line
+// hidden but notes visible, negative = judge line and its notes hidden). The
+// magnitude is normalised to 0..1 while the sign marks the "hide notes" case.
 double normalizeRpeAlpha(double value) {
     if (!std::isfinite(value)) return 1.0;
-    return clamp01(value / 255.0);
+    return std::clamp(value / 255.0, -1.0, 1.0);
 }
 
 double sanitizeSeconds(double value) {
@@ -1243,7 +1250,13 @@ LineState JudgeLine::stateAt(double time) const {
     state.x = valueAt(moveX, time, 0.0);
     state.y = valueAt(moveY, time, 0.0);
     state.rotation = valueAt(rotate, time, 0.0);
-    state.alpha = clamp01(valueAt(alpha, time, 1.0));
+    // Sign-preserving alpha: `rawAlpha` keeps the authored sign so renderers
+    // can tell "fade the line only" (0..1) from "hide the line and its notes"
+    // (< 0); `alpha` is the plain 0..1 line opacity kept for existing callers.
+    double rawAlpha = valueAt(alpha, time, 1.0);
+    if (!std::isfinite(rawAlpha)) rawAlpha = 1.0;
+    state.rawAlpha = std::clamp(rawAlpha, -1.0, 1.0);
+    state.alpha = clamp01(state.rawAlpha);
     if (!std::isfinite(state.x)) state.x = 0.0;
     if (!std::isfinite(state.y)) state.y = 0.0;
     if (!std::isfinite(state.rotation)) state.rotation = 0.0;

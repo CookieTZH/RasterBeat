@@ -15,6 +15,7 @@
 #include "chart/Chart.hpp"
 #include "chart/Library.hpp"
 #include "core/Motion.hpp"
+#include "game/NoteGeometry.hpp"
 
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
@@ -1374,6 +1375,95 @@ void testRpeNormalization() {
     CHECK_NEAR(offset.chart.contentEnd, 0.25, 1e-9);
 }
 
+void testSignedAlpha() {
+    // RPE alpha is authored in -255..255: 0..255 only fades the judge line
+    // (its notes keep rendering), a negative value hides the judge line AND
+    // every note on it. `alpha` stays the plain 0..1 line opacity; `rawAlpha`
+    // keeps the sign so renderers can tell the two cases apart.
+    const char* chart = R"JSON({
+      "META": {"RPEVersion": 170, "offset": 0},
+      "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+      "judgeLineList": [{
+        "eventLayers": [{
+          "alphaEvents": [
+            {"startTime": [0, 0, 1], "endTime": [0, 2, 1], "start": 255, "end": -255, "easingType": 1},
+            {"startTime": [0, 2, 1], "endTime": [4, 0, 1], "start": -255, "end": 255, "easingType": 1}
+          ]
+        }],
+        "notes": [
+          {"type": 1, "startTime": [0, 0, 1], "positionX": 450, "above": 1},
+          {"type": 1, "startTime": [0, 1, 1], "positionX": 450, "above": 1},
+          {"type": 1, "startTime": [0, 2, 1], "positionX": 450, "above": 1},
+          {"type": 1, "startTime": [0, 3, 1], "positionX": 450, "above": 1},
+          {"type": 1, "startTime": [0, 4, 1], "positionX": 450, "above": 1}
+        ]
+      }]
+    })JSON";
+    const ChartLoadResult result = parseChartText(chart);
+    CHECK(result.ok);
+    const Chart& c = result.chart;
+    CHECK(c.notes.size() == 5);
+    const JudgeLine& line = c.lines[0];
+
+    // 0..1 s: 255 -> -255 (raw 1 -> -1); 1..2 s: -255 -> 255 (raw -1 -> 1).
+    LineState s = line.stateAt(0.0); // raw 1: normal
+    CHECK_NEAR(s.alpha, 1.0, 1e-9);
+    CHECK_NEAR(s.rawAlpha, 1.0, 1e-9);
+    s = line.stateAt(0.5); // raw 0: faded out, notes still shown
+    CHECK_NEAR(s.alpha, 0.0, 1e-9);
+    CHECK_NEAR(s.rawAlpha, 0.0, 1e-9);
+    s = line.stateAt(0.75); // raw -0.5: negative => hide line and notes
+    CHECK_NEAR(s.alpha, 0.0, 1e-9);
+    CHECK_NEAR(s.rawAlpha, -0.5, 1e-9);
+    s = line.stateAt(1.0); // raw -1
+    CHECK_NEAR(s.alpha, 0.0, 1e-9);
+    CHECK_NEAR(s.rawAlpha, -1.0, 1e-9);
+    s = line.stateAt(1.5); // raw 0 again
+    CHECK_NEAR(s.rawAlpha, 0.0, 1e-9);
+    s = line.stateAt(2.0); // raw 1
+    CHECK_NEAR(s.alpha, 1.0, 1e-9);
+    CHECK_NEAR(s.rawAlpha, 1.0, 1e-9);
+
+    // NoteGeometry carries the "hidden by the line" flag to the renderer:
+    // note 1 at 0.5 s (raw 0) is still drawn; note 2 at 1.0 s (raw -1) is not.
+    CHECK(!rb::noteGeometryAt(c, 0, 0.0).lineHidesNote);
+    CHECK(!rb::noteGeometryAt(c, 1, 0.5).lineHidesNote);
+    CHECK(rb::noteGeometryAt(c, 2, 1.0).lineHidesNote);
+    CHECK(rb::noteGeometryAt(c, 3, 1.5).lineHidesNote == false); // raw 0 at 1.5 s
+    CHECK(!rb::noteGeometryAt(c, 4, 2.0).lineHidesNote);
+
+    // Hidden notes stay playable: hit testing ignores the visibility flag
+    // (Phira judges notes on a hidden line, it only skips drawing them).
+    const rb::NoteGeometry hidden = rb::noteGeometryAt(c, 2, 1.0);
+    CHECK(rb::hitTestNote(hidden, hidden.headX / rb::kNoteStageAspect, hidden.headY, false));
+
+    // Official charts use 0..1 alpha; values exported as 0..255 are rescaled.
+    // A negative value there is likewise kept (hidden line + notes), and
+    // 100..255 inputs still map onto 0..1 magnitudes.
+    const ChartLoadResult official = parseChartText(R"JSON({
+      "formatVersion": 1,
+      "offset": 0,
+      "judgeLineList": [{
+        "bpm": 120,
+        "judgeLineMoveEvents": [{"startTime": 0, "endTime": 1, "start": 0, "end": 0}],
+        "judgeLineAlphaEvents": [
+          {"startTime": 0, "endTime": 64, "start": -0.25, "end": -0.25},
+          {"startTime": 64, "endTime": 128, "start": 1, "end": 1}
+        ],
+        "notes": [{"type": 1, "time": 32, "positionX": 0, "above": 1}]
+      }]
+    })JSON");
+    CHECK(official.ok);
+    const LineState hiddenLine = official.chart.lines[0].stateAt(0.5);
+    CHECK_NEAR(hiddenLine.alpha, 0.0, 1e-9);
+    CHECK_NEAR(hiddenLine.rawAlpha, -0.25, 1e-9);
+    CHECK(hiddenLine.rawAlpha < 0.0);
+    CHECK(rb::noteGeometryAt(official.chart, 0, 0.5).lineHidesNote);
+    const LineState visibleLine = official.chart.lines[0].stateAt(1.5);
+    CHECK_NEAR(visibleLine.alpha, 1.0, 1e-9);
+    CHECK_NEAR(visibleLine.rawAlpha, 1.0, 1e-9);
+}
+
 void testRpeLayersAndFallbacks() {
     // Each track takes the first non-empty layer; a track missing from all
     // layers falls back to judge-line-level arrays.
@@ -2660,6 +2750,7 @@ int main() {
         runTest("RPE types + above/below", testRpeTypesAndSides);
         runTest("RPE easing", testRpeEasing);
         runTest("RPE normalisation", testRpeNormalization);
+        runTest("signed alpha (hide line + notes)", testSignedAlpha);
         runTest("RPE layers + fallbacks", testRpeLayersAndFallbacks);
         runTest("RPE edges/invalid", testRpeEdgesAndInvalid);
         runTest("info.txt/info.yml", testInfoParsing);

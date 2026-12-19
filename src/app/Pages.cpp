@@ -117,6 +117,9 @@ void App::drawSidebar(double now) {
     const NavEntry navs[] = {
         {Page::SongSelect, "nav.select", Icon::MusicNote, "选歌"},
         {Page::Library, "nav.library", Icon::Library, "谱面库"},
+        {Page::Manager, "nav.manager", Icon::Search, "Manager · 搜谱"},
+        {Page::Connect, "nav.connect", Icon::Home, "连接 · RKS"},
+        {Page::Friends, "nav.friends", Icon::Game, "好友与社团"},
         {Page::Settings, "nav.settings", Icon::Settings, "设置"},
         {Page::About, "nav.about", Icon::Info, "关于"},
     };
@@ -165,7 +168,7 @@ void App::drawLibraryPage(double now, const Rect& content) {
     // Header.
     renderer_.drawText("谱面库", kContentX, 34.0f,
         TextStyle{.size = 28.0f, .weight = FontWeight::Bold, .color = theme_.textPrimary});
-    renderer_.drawText("选择本地曲库中的谱面，或导入社区谱面包开始游玩。", kContentX, 78.0f,
+    renderer_.drawText("浏览本地曲库中的谱面，或导入社区谱面包；开始游玩请前往选歌页。", kContentX, 78.0f,
         TextStyle{.size = 13.0f, .color = theme_.textSecondary});
     {
         const float btnH = 38.0f;
@@ -338,7 +341,7 @@ void App::drawLibraryPage(double now, const Rect& content) {
         const LibraryEntry& entry = *selected;
         const float innerX = detail.x + 18.0f;
         const float innerW = detail.w - 36.0f;
-        const std::string reason = startDisabledReason(entry);
+        const std::string reason = unplayableReason(entry);
         const float errorH = reason.empty() ? 0.0f : 28.0f;
         const float fixedBelow = 14.0f + 30.0f + 20.0f + 10.0f + 1.0f + 10.0f + 7.0f * 25.0f + 8.0f + 44.0f + 18.0f;
         const float coverSize = std::clamp(detail.h - 18.0f - fixedBelow - errorH, 120.0f, 272.0f);
@@ -386,14 +389,12 @@ void App::drawLibraryPage(double now, const Rect& content) {
                     .maxWidth = errRect.w - 40.0f});
         }
 
-        const float btnY = detail.bottom() - 18.0f - 44.0f;
-        const Rect startBtn{innerX, btnY, innerW, 44.0f};
-        const bool disabled = !reason.empty();
-        if (ui_.button("library.start", startBtn, "开始游玩",
-                ButtonOptions{.variant = ButtonVariant::Primary, .icon = Icon::Play, .disabled = disabled,
-                    .radius = 10.0f, .iconSize = 18.0f, .fontSize = 15.0f})) {
-            if (!disabled) startPlay(entry, false, false);
-        }
+        // The library is browse/import only: playing starts from the song-select
+        // page, so this panel shows a passive hint instead of a start button.
+        const float hintY = detail.bottom() - 18.0f - 24.0f;
+        renderer_.drawIcon(Icon::MusicNote, innerX + 7.0f, hintY + 9.0f, 13.0f, theme_.textTertiary);
+        renderer_.drawText("开始游玩请前往「选歌」页", innerX + 22.0f, hintY,
+            TextStyle{.size = 12.0f, .color = theme_.textTertiary});
     }
 
     renderer_.popTransform();
@@ -441,7 +442,7 @@ void App::drawSettingsPage(double now, const Rect& content) {
     const float scrollH = bottom - scrollTop;
 
     // ---- card heights -------------------------------------------------------
-    const float cardPlayers = 212.0f;
+    const float cardPlayers = lowSpec_ ? 260.0f : 190.0f;
     const float cardAudio = 244.0f;
     const float cardAppearance = 178.0f;
     const float cardLibrary = 204.0f;
@@ -487,21 +488,20 @@ void App::drawSettingsPage(double now, const Rect& content) {
         const Rect card{leftX, scrollTop - scrollY, colW, cardPlayers};
         ui_.card(card, 16.0f, true);
         groupTitle(card, Icon::Game, "游玩");
-        const float x = card.x + 20.0f;
-        const float w = card.w - 40.0f;
         const float rowY = card.y + 60.0f;
-
-        char speedText[32];
-        std::snprintf(speedText, sizeof(speedText), "%.2f×", settings_.noteSpeed);
-        if (sliderRow(card, rowY, "settings.noteSpeed", "音符流速", speedText,
-                "只改变音符视觉滚动距离，不影响判定与时间轴。", settings_.noteSpeed, kNoteSpeedMin, kNoteSpeedMax,
-                0.05f)) {
+        if (toggleRow(card, rowY, "settings.autoplay", "自动演示",
+                "仅单人模式生效，不计成绩和本地 RKS。", settings_.autoplay)) markSettingsDirty(now);
+        if (lowSpec_ && toggleRow(card, rowY + 64, "settings.confirm", "已了解后果",
+                "低于建议配置（8 GB / 4 线程），对战可能卡顿或掉帧。", settings_.lowSpecAccepted)) {
+            if (!settings_.lowSpecAccepted) settings_.multiplayer = false;
             markSettingsDirty(now);
         }
-        (void)x;
-        (void)w;
-        if (toggleRow(card, rowY + 92.0f, "settings.autoplay", "自动演示",
-                "开启后进入游玩即为 AP 演示，适合读谱与展示。", settings_.autoplay)) {
+        if (toggleRow(card, rowY + (lowSpec_ ? 130 : 64), "settings.duel", "多人对战",
+                "选歌后可选同机双打、局域网联机或单人。", settings_.multiplayer)) {
+            if (lowSpec_ && !settings_.lowSpecAccepted) {
+                settings_.multiplayer = false;
+                drawToast("请先确认「已了解后果」", ui::ToastKind::Warning);
+            }
             markSettingsDirty(now);
         }
     }

@@ -146,14 +146,15 @@ void readSongObject(const Json& value, SongRecord& out) {
 const std::vector<DemoSeed>& demoSeeds() {
     static const std::vector<DemoSeed> seeds = {
         {"人是猫", "community-renshimao", Difficulty::IN, 987654, 98.76},
-        {"人是猫", "community-renshimao", Difficulty::EZ, 965432, 96.54},
-        {"Neon Raster", "neon-raster", Difficulty::HD, 1000000, 100.00},
-        {"Signal Horizon", "signal-horizon", Difficulty::AT, 994321, 99.43},
-        // Glass Current seeds cover the public 3-song clone (no community
-        // packages): `--song "Glass Current" --difficulty in|ez --demo-records`
-        // shows a played score there as well.
-        {"Glass Current", "glass-current", Difficulty::EZ, 987654, 98.76},
+        {"Neon Raster", "neon-raster", Difficulty::IN, 1000000, 100.00},
+        {"Signal Horizon", "signal-horizon", Difficulty::IN, 994321, 99.43},
+        // Glass Current covers the public 3-song clone (no community packages):
+        // `--song "Glass Current" --difficulty in --demo-records` shows a played
+        // score there as well.
         {"Glass Current", "glass-current", Difficulty::IN, 987654, 98.76},
+        // HD seed: query empty -> matched by id only, so it cannot select the
+        // IN song whose title also starts with "Chronologika".
+        {"", "community-08-chronologika-hd", Difficulty::HD, 976543, 97.65},
     };
     return seeds;
 }

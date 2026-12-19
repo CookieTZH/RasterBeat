@@ -1,5 +1,7 @@
 #include "game/GameSession.hpp"
 
+#include "game/NoteGeometry.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -227,8 +229,14 @@ void GameSession::advanceTo(double songTime) {
 int GameSession::findCandidate(double time, const InputEvent& input) const {
     if (chart_ == nullptr) return -1;
     const bool pointer = input.pointer;
+    // A non-finite axis falls back to the stage centre; a point outside the
+    // stage is not on any note, so findCandidate will return -1 for it.
     double pointerX = 0.5;
-    if (pointer) pointerX = std::isfinite(input.xNorm) ? std::clamp(input.xNorm, 0.0, 1.0) : 0.5;
+    double pointerY = 0.5;
+    if (pointer) {
+        pointerX = std::isfinite(input.xNorm) ? input.xNorm : 0.5;
+        pointerY = std::isfinite(input.yNorm) ? input.yNorm : 0.5;
+    }
 
     int best = -1;
     double bestTimeDistance = 0.0;
@@ -242,10 +250,20 @@ int GameSession::findCandidate(double time, const InputEvent& input) const {
         if (states_[i].headJudged) continue;
         const double timeDistance = std::abs(note.time - time);
         if (timeDistance > kBadWindow + kCompareEpsilon) continue;
-        // Pointer x is compared against where the note is at the input time
-        // (the note moves with its judge line); keyboard slots ignore x.
-        const double xDistance =
-            pointer ? std::abs(noteXNormalized(static_cast<int>(i), time) - pointerX) : 0.0;
+        // Pointer input must actually land on the note as drawn at the input
+        // time: the rotated head, or for a Hold the visible body band. Keyboard
+        // and other non-pointer slots ignore position entirely.
+        double xDistance = 0.0;
+        if (pointer) {
+            const NoteGeometry geometry = noteGeometryAt(*chart_, static_cast<int>(i), time);
+            if (geometry.lineHidesNote || note.alpha <= 0.01 ||
+                !hitTestNote(geometry, pointerX, pointerY, true)) continue;
+            // Lateral distance from the note's line position, in normalised
+            // stage-x units (unrotated lines: |noteXNormalized - pointerX|).
+            const double px = pointerX * kNoteStageAspect;
+            const double py = pointerY;
+            xDistance = std::abs(geometry.localU(px, py) - geometry.u) / kNoteStageAspect;
+        }
 
         bool better = false;
         if (best < 0) {

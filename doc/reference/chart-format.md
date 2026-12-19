@@ -178,7 +178,7 @@ Phigros 风格选歌页（`src/phigros/Catalog.*`）在 `info.txt` / `info.yml` 
 
 | 键 | 作用 | 缺省 / 回退 |
 | :--- | :--- | :--- |
-| `EZRanking` / `HDRanking` / `INRanking` / `ATRanking` | 四难度定数（可带小数；显示取整） | 按 `Level` 的 `IN Lv.N` 推导：EZ=max(1,N−4)、HD=max(2,N−2)、IN=N、AT=min(16,N+1) |
+| `EZRanking` / `HDRanking` / `INRanking` / `ATRanking` | 读取与该谱面实际难度匹配的定数（可带小数；显示向下取整） | 原始 `info.yml` 的 `difficulty` 优先；没有匹配的 `Ranking` 时回退到 `Level` 数字、谱面 `META.difficulty` 或 1；不派生其他难度 |
 | `SliceAudioStart` | 15 秒预览起点（秒） | 0.0；越界/过短时由预览窗口钳制 |
 | `Illustrator` | 曲绘署名第一行（画师） | 缺失则不显示该行；`Composer`/`Artist` 为第二行 |
 | `Artist` / `Composer` / `Charter` / `Level` / `Name` | 曲师/谱师/等级/曲名 | 与曲库元数据共用 |
@@ -215,7 +215,7 @@ Phigros 风格选歌页（`src/phigros/Catalog.*`）在 `info.txt` / `info.yml` 
 ## 相关文档
 
 - [主指引](../guide.md)：构建、导入与游玩
-- [选歌界面指引](../guides/song-select-guide.md)：四难度定数、预览与成绩
+- [选歌界面指引](../guides/song-select-guide.md)：实际难度、预览与成绩
 - [架构概览](../dev/architecture.md)：谱面模型如何进入判定与渲染
 - [资源包指南](../guides/resource-pack-guide.md)：社区贴图与打击音
 - [素材来源与许可](../../assets/NOTICE-来源与许可.md)：谱面与素材版权说明

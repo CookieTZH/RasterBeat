@@ -91,7 +91,7 @@ std::string readTextFile(const fs::path& path) {
 App::App(AppOptions options)
     : cli_(std::move(options.cli)), exeDir_(std::move(options.exeDir)), sourceDir_(std::move(options.sourceDir)) {
     screenshotMode_ = cli_.screenshot;
-    hiddenWindow_ = cli_.screenshot || cli_.autoplayRun;
+    hiddenWindow_ = cli_.screenshot || cli_.autoplayRun || cli_.localDuoTest;
 }
 
 App::~App() { shutdown(); }
@@ -197,12 +197,15 @@ bool App::initWindow() {
     bool existed = false;
     settingsLoadFailed_ = !loadSettings(paths_.settingsFile, settings_, existed, &settingsLoadError_);
     if (settingsLoadFailed_) log("[settings] load failed: " + settingsLoadError_);
+    lowSpec_ = community::belowRecommendation(SDL_GetSystemRAM(), SDL_GetNumLogicalCPUCores());
+    if (lowSpec_ && !settings_.lowSpecAccepted) settings_.multiplayer = false;
+    profile_.load(paths_.prefDir / "local-rks.json");
     if (!existed) {
         // First run: seed "reduce motion" from the Windows animation preference.
         settings_.reduceMotion = platform::systemPrefersReducedMotion();
     }
     log("[settings] " + pathToUtf8(paths_.settingsFile) + " existed=" + (existed ? "yes" : "no") +
-        " theme=" + settings_.theme + " speed=" + std::to_string(settings_.noteSpeed) +
+        " theme=" + settings_.theme +
         " offset=" + std::to_string(settings_.audioOffsetMs) + " volume=" + std::to_string(settings_.volume) +
         " autoplay=" + (settings_.autoplay ? "1" : "0") + " reduceMotion=" + (settings_.reduceMotion ? "1" : "0"));
     if (!cli_.theme.empty()) {
@@ -293,6 +296,9 @@ bool App::initWindow() {
 }
 
 void App::shutdown() {
+    closeLocalDuo();
+    room_.close();
+    profile_.disconnectTapTap();
     if (playSession_ || playChart_) {
         audio_.stop();
         playSession_.reset();
@@ -412,6 +418,9 @@ void App::selectEntry(const std::string& id, bool animate) {
 }
 
 Page App::pageFromCli() const {
+    if (cli_.page == "manager") return Page::Manager;
+    if (cli_.page == "connect") return Page::Connect;
+    if (cli_.page == "friends") return Page::Friends;
     if (cli_.page == "library") return Page::Library;
     if (cli_.page == "settings") return Page::Settings;
     if (cli_.page == "about") return Page::About;
@@ -421,9 +430,14 @@ Page App::pageFromCli() const {
 
 void App::goToPage(Page page) {
     if (page_ == page) return;
+    focusField(nullptr);
+    if (page_ == Page::Friends) leaveRoom();
+    if (page_ == Page::Connect) { qrUrl_.clear(); qrPixels_.clear(); qrSize_ = 0; }
+    if (page == Page::Manager) focusField(&query_);
+    if (page == Page::Friends) localIp_ = community::Room::localAddresses();
     // Leaving the settings page always persists pending edits.
     if (page_ == Page::Settings && settingsDirty_) saveSettingsNow();
-    if (page_ == Page::SongSelect) leaveSongSelect();
+    if (page_ == Page::SongSelect) { syncSelectFromScreen(); leaveSongSelect(); }
     page_ = page;
     pageChangedAt_ = screenshotMode_ ? -10.0 : clock_;
     if (page == Page::SongSelect) {
@@ -607,7 +621,7 @@ void App::selectPack(const std::string& id) {
     drawToast(id.empty() ? "已切换为内置绘制" : "已切换资源包：" + packDisplayName(), ui::ToastKind::Success, 2.2);
 }
 
-std::string App::startDisabledReason(const LibraryEntry& entry) const {
+std::string App::unplayableReason(const LibraryEntry& entry) const {
     if (entry.chartPath.empty()) return "缺少谱面文件，无法开始游玩";
     if (entry.audioPath.empty()) return "缺少音频文件，无法开始游玩";
     if (!audioReady_) return "音频设备不可用：" + audioError_;
@@ -628,7 +642,7 @@ void App::saveSettingsNow() {
     if (saveSettings(paths_.settingsFile, settings_, &error)) {
         settingsDirty_ = false;
         savedAt_ = clock_;
-        log("[settings] saved (" + std::to_string(settings_.noteSpeed) + ", " +
+        log("[settings] saved (" +
             std::to_string(settings_.audioOffsetMs) + "ms, vol " + std::to_string(settings_.volume) + ", " +
             settings_.theme + ")");
     } else {
@@ -644,7 +658,9 @@ void App::markSettingsDirty(double now) {
 }
 
 void App::resetSettingsToDefaults() {
+    auto club = std::move(settings_.club);
     settings_ = defaultSettings(false);
+    settings_.club = std::move(club);
     applySettings(true);
     markSettingsDirty(clock_);
     saveSettingsNow();
@@ -656,11 +672,11 @@ void App::resetSettingsToDefaults() {
 // Import
 // ===========================================================================
 
-void App::importPaths(const std::vector<std::string>& paths, bool announce) {
-    if (paths.empty()) return;
+std::string App::importPaths(const std::vector<std::string>& paths, bool announce) {
+    if (paths.empty()) return {};
     if (!library_) {
         if (announce) drawToast("曲库未初始化，无法导入", ui::ToastKind::Error, 4.0);
-        return;
+        return {};
     }
     int imported = 0;
     int failed = 0;
@@ -714,11 +730,10 @@ void App::importPaths(const std::vector<std::string>& paths, bool announce) {
     }
     rescanLibrary(false);
     if (!lastImportedId.empty()) {
+        // Auto-select only highlights and locates the imported entry in the
+        // library; it never switches pages or starts play. Playing still
+        // requires choosing the song on the song-select page.
         selectEntry(lastImportedId, true);
-        const LibraryEntry* found = selectedEntry();
-        if (found != nullptr && found->imagePath.empty()) {
-            // no cover: placeholder art is used; nothing else to do
-        }
     }
     if (selectScreen_ && !cli_.song.empty()) {
         // A --song target may only exist after an --import at startup.
@@ -732,6 +747,7 @@ void App::importPaths(const std::vector<std::string>& paths, bool announce) {
         drawToast(std::to_string(failed) + " 个路径导入失败" + (firstError.empty() ? "" : "：" + shortenUtf8(firstError, 34)),
             ui::ToastKind::Error, 3.2);
     }
+    return lastImportedId;
 }
 
 void App::onDialogResult(const char* const* filelist, int /*filter*/) {
@@ -814,6 +830,7 @@ void App::releaseGameInputs(double chartTime) {
         event.down = false;
         event.pointer = false;
         event.xNorm = 0.5;
+        event.yNorm = 0.5;
         playSession_->onInput(event);
     }
     if (playPointerActive_) {
@@ -823,6 +840,7 @@ void App::releaseGameInputs(double chartTime) {
         event.down = false;
         event.pointer = true;
         event.xNorm = 0.5;
+        event.yNorm = 0.5;
         playSession_->onInput(event);
         playPointerActive_ = false;
     }
@@ -830,10 +848,11 @@ void App::releaseGameInputs(double chartTime) {
         (void)fingerId;
         InputEvent event;
         event.time = chartTime;
-        event.slot = info.first;
+        event.slot = info.slot;
         event.down = false;
         event.pointer = true;
-        event.xNorm = info.second;
+        event.xNorm = info.xNorm;
+        event.yNorm = info.yNorm;
         playSession_->onInput(event);
     }
     touchActive_.clear();
@@ -847,17 +866,22 @@ void App::sendKeyInput(int slot, bool down) {
     event.down = down;
     event.pointer = false;
     event.xNorm = 0.5;
+    event.yNorm = 0.5;
     playSession_->onInput(event);
 }
 
-void App::sendPointerInput(int slot, bool down, double xNorm, bool pointer) {
+void App::sendPointerInput(int slot, bool down, double xNorm, double yNorm, bool pointer) {
     if (!playSession_ || page_ != Page::Play || overlay_ != Overlay::None || playPaused_ || playResult_) return;
     InputEvent event;
     event.time = audio_.songTime() - playOffsetSec_;
     event.slot = slot;
     event.down = down;
     event.pointer = pointer;
-    event.xNorm = std::clamp(xNorm, 0.0, 1.0);
+    // Stage coordinates are forwarded unclamped: clicks in the letterbox or
+    // off the stage must not snap onto the nearest edge note. GameSession
+    // rejects anything outside [0,1] / outside the note's own hit area.
+    event.xNorm = xNorm;
+    event.yNorm = yNorm;
     playSession_->onInput(event);
 }
 
@@ -913,7 +937,7 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
         else if (level.rfind("in", 0) == 0) playRecordDifficulty_ = 2;
         else if (level.rfind("at", 0) == 0) playRecordDifficulty_ = 3;
     }
-    playAutoplay_ = forceAutoplay || settings_.autoplay || cli_.autoplay;
+    playAutoplay_ = !preparing_ && (forceAutoplay || settings_.autoplay || cli_.autoplay);
     playOffsetSec_ = forScreenshot ? 0.0 : static_cast<double>(settings_.audioOffsetMs) / 1000.0;
     playUsingFallback_ = false;
     playContentEnd_ = chart.contentEnd;
@@ -956,6 +980,7 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
     playLastRaw_ = 0.0;
     playLastRawClock_ = clock_;
 
+    if (preparing_) return true; // Start both preloaded sessions only after the room countdown.
     if (!forScreenshot) {
         if (!audio_.startAt(0.0)) {
             const std::string why = audio_.lastError();
@@ -989,6 +1014,11 @@ bool App::startPlay(const LibraryEntry& entry, bool forceAutoplay, bool forScree
 }
 
 void App::pausePlay() {
+    if (duel_ && room_.active()) {
+        room_.close();
+        drawToast("已退出对战，继续或重开将按单人游玩", ui::ToastKind::Info);
+        duel_ = false;
+    }
     if (page_ != Page::Play || overlay_ != Overlay::None || playPaused_ || playResult_ || !playSession_) return;
     // Freeze the audio clock first, then read the frozen time so the session,
     // the visual time and the audio position all stop at the same instant.
@@ -998,6 +1028,7 @@ void App::pausePlay() {
     // events: pausing must not turn an in-progress Hold into a premature
     // release (which would cause a tail Miss).
     playSession_->dropInputBindings();
+    if (local_.partner) local_.partner->dropInputBindings();
     gameKeySent_.fill(false);
     playPointerActive_ = false;
     touchActive_.clear();
@@ -1027,9 +1058,11 @@ void App::resumePlay() {
 }
 
 void App::restartPlay() {
+    if (duel_) { room_.close(); duel_ = false; drawToast("已切换到单人重玩", ui::ToastKind::Info); }
     if (!playSession_ || !playChart_) return;
     releaseGameInputs(audio_.songTime() - playOffsetSec_);
     playSession_->reset(playAutoplay_);
+    if (local_.partner) local_.partner->reset(false);
     playPaused_ = false;
     playResult_ = false;
     overlay_ = Overlay::None;
@@ -1046,6 +1079,7 @@ void App::restartPlay() {
     playVisualTime_ = -playOffsetSec_;
     playLastRaw_ = 0.0;
     playLastRawClock_ = clock_;
+    if (local_.partner) { audio_.pause(); local_.startAt = -1; return; }
     if (!audio_.startAt(0.0)) {
         const std::string why = audio_.lastError();
         log("[play] restart audio failed: " + why);
@@ -1060,6 +1094,7 @@ void App::restartPlay() {
 void App::finishPlay() {
     if (!playSession_ || !playChart_ || playResult_) return;
     playSession_->finish();
+    if (local_.partner) local_.partner->finish();
     finalResult_ = playSession_->result();
     playResult_ = true;
     playPaused_ = false;
@@ -1074,6 +1109,7 @@ void App::finishPlay() {
         " FC=" + (finalResult_.fullCombo ? "1" : "0") + " cleared=" + (finalResult_.cleared ? "1" : "0"));
     // Only a real play writes a record: autoplay / demo playthroughs (including
     // the deterministic --screenshot result state) must never affect records.
+    if (cli_.localDuoTest) return;
     if (playAutoplay_) {
         log("[play] autoplay result not recorded (demo mode)");
     } else {
@@ -1083,6 +1119,8 @@ void App::finishPlay() {
 
 void App::exitPlay() {
     if (page_ != Page::Play) return;
+    closeLocalDuo();
+    room_.close(); duel_ = false;
     releaseGameInputs(audio_.songTime() - playOffsetSec_);
     audio_.stop();
     playSession_.reset();
@@ -1115,12 +1153,22 @@ void App::exitPlay() {
 
 void App::updatePlay(double now, double dt) {
     if (page_ != Page::Play || !playSession_ || !playChart_) return;
+    if (local_.partner && local_.startAt != 0) {
+        if (local_.startAt < 0) local_.startAt = now + 3;
+        if (now < local_.startAt) return;
+        local_.startAt = 0;
+        if (!audio_.startAt(0.0)) {
+            exitPlay(); drawToast("双打音频启动失败", ui::ToastKind::Error); return;
+        }
+        playLastRawClock_ = now;
+    }
     const double raw = audio_.songTime();
     const double chartTime = raw - playOffsetSec_;
     playRawTime_ = raw;
 
     if (overlay_ == Overlay::None && !playPaused_ && !playResult_) {
         playSession_->advanceTo(chartTime);
+        if (local_.partner) local_.partner->advanceTo(chartTime);
 
         // Display-only interpolation: the audio clock updates in device callback
         // chunks (~10-20 ms). Between chunks we extrapolate the *visual* time by
@@ -1168,9 +1216,18 @@ void App::updatePlay(double now, double dt) {
 void App::pumpEvents(double now) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) handleEvent(event, now);
+    if (local_.partner && local_.focusLost) {
+        auto* focus = SDL_GetKeyboardFocus();
+        if (focus == window_.window || focus == local_.window) local_.focusLost = false;
+        else if (local_.startAt == 0) { local_.focusLost = false; pausePlay(); }
+    }
 }
 
 void App::handleEvent(const SDL_Event& event, double now) {
+    if (local_.partner && localEvent(event)) return;
+    if (local_.window && SDL_GetWindowFromEvent(&event) == local_.window) return;
+    if (fieldEvent(event)) return;
+    if (room_.active() && page_ == Page::Friends && event.type == SDL_EVENT_DROP_FILE) return;
     switch (event.type) {
         case SDL_EVENT_QUIT:
             running_ = false;
@@ -1225,15 +1282,13 @@ void App::handleEvent(const SDL_Event& event, double now) {
                     escapePressed_ = true;
                 }
             } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
-                if (page_ == Page::Library) {
-                    if (const LibraryEntry* entry = selectedEntry(); entry != nullptr) {
-                        startPlay(*entry, false, false, PlayReturn::Library);
-                    }
-                } else if (page_ == Page::SongSelect) {
+                if (page_ == Page::SongSelect) {
                     // Forward the Enter edge to the Phigros screen: it plays the
                     // 2 s curtain transition and emits the Play action itself.
                     enterPressed_ = true;
-                } else {
+                } else if (page_ != Page::Library) {
+                    // The library is browse/import only: Enter is a no-op there
+                    // and playing starts solely from the song-select page.
                     enterPressed_ = true;
                 }
             }
@@ -1272,9 +1327,10 @@ void App::handleEvent(const SDL_Event& event, double now) {
                         // the page switched) is never forwarded to the judge.
                     } else if (!playPointerActive_) {
                         const Rect stage = stageRect();
-                        const double xNorm = std::clamp(static_cast<double>((mouseX_ - stage.x) / std::max(1.0f, stage.w)), 0.0, 1.0);
+                        const double xNorm = static_cast<double>((mouseX_ - stage.x) / std::max(1.0f, stage.w));
+                        const double yNorm = static_cast<double>((mouseY_ - stage.y) / std::max(1.0f, stage.h));
                         playPointerActive_ = true;
-                        sendPointerInput(100, true, xNorm, true);
+                        sendPointerInput(100, true, xNorm, yNorm, true);
                     }
                 }
             }
@@ -1290,8 +1346,9 @@ void App::handleEvent(const SDL_Event& event, double now) {
                     playShieldPointer_ = false;
                 } else if (playPointerActive_) {
                     const Rect stage = stageRect();
-                    const double xNorm = std::clamp(static_cast<double>((mouseX_ - stage.x) / std::max(1.0f, stage.w)), 0.0, 1.0);
-                    sendPointerInput(100, false, xNorm, true);
+                    const double xNorm = static_cast<double>((mouseX_ - stage.x) / std::max(1.0f, stage.w));
+                    const double yNorm = static_cast<double>((mouseY_ - stage.y) / std::max(1.0f, stage.h));
+                    sendPointerInput(100, false, xNorm, yNorm, true);
                     playPointerActive_ = false;
                 }
             } else {
@@ -1305,10 +1362,12 @@ void App::handleEvent(const SDL_Event& event, double now) {
             if (page_ != Page::Play || overlay_ != Overlay::None || playPaused_ || playResult_ || !playSession_) break;
             const Rect stage = stageRect();
             const float lx = event.tfinger.x * winW_;
-            const double xNorm = std::clamp(static_cast<double>((lx - stage.x) / std::max(1.0f, stage.w)), 0.0, 1.0);
+            const float ly = event.tfinger.y * winH_;
+            const double xNorm = static_cast<double>((lx - stage.x) / std::max(1.0f, stage.w));
+            const double yNorm = static_cast<double>((ly - stage.y) / std::max(1.0f, stage.h));
             const int slot = 101 + static_cast<int>(event.tfinger.fingerID % 500);
-            touchActive_[static_cast<int>(event.tfinger.fingerID)] = {slot, xNorm};
-            sendPointerInput(slot, true, xNorm, true);
+            touchActive_[static_cast<int>(event.tfinger.fingerID)] = {slot, xNorm, yNorm};
+            sendPointerInput(slot, true, xNorm, yNorm, true);
             touchIgnoreUntil_ = now + 0.6;
             break;
         }
@@ -1316,11 +1375,12 @@ void App::handleEvent(const SDL_Event& event, double now) {
             const int fingerId = static_cast<int>(event.tfinger.fingerID);
             auto it = touchActive_.find(fingerId);
             if (it == touchActive_.end()) break;
-            const int slot = it->second.first;
-            const double xNorm = it->second.second;
+            const int slot = it->second.slot;
+            const double xNorm = it->second.xNorm;
+            const double yNorm = it->second.yNorm;
             touchActive_.erase(it);
             if (page_ == Page::Play && overlay_ == Overlay::None && playSession_ && !playPaused_ && !playResult_) {
-                sendPointerInput(slot, false, xNorm, true);
+                sendPointerInput(slot, false, xNorm, yNorm, true);
             }
             break;
         }
@@ -1400,6 +1460,7 @@ void App::frame(double now) {
         renderer_.pushOpacity(0.35f + 0.65f * pp);
         renderer_.pushTransform((1.0f - pp) * 10.0f, 0.0f, 1.0f);
         if (page_ == Page::Library) drawLibraryPage(now, content);
+        else if (page_ == Page::Manager || page_ == Page::Connect || page_ == Page::Friends) drawCommunity();
         else if (page_ == Page::Settings) drawSettingsPage(now, content);
         else drawAboutPage(now, content);
         renderer_.popTransform();
@@ -1424,6 +1485,9 @@ void App::frame(double now) {
         }
     } else {
         renderer_.present();
+        if (local_.partner && !presentSecond()) {
+            if (running_) { exitPlay(); drawToast("第二个窗口渲染失败", ui::ToastKind::Error); }
+        }
     }
 }
 
@@ -1733,8 +1797,10 @@ int App::runInteractive() {
 
         pumpEvents(now);
         if (!running_) break;
-        consumeDialogResults();
+        if (!room_.active() && page_ != Page::Play) consumeDialogResults();
+        if (room_.active()) updateRoom(now);
         if (page_ == Page::Play) updatePlay(now, dt_);
+        else if (!room_.active() && page_ != Page::SongSelect) pollSearch();
 
         // --select-flow-test: drive the select -> play -> result -> records ->
         // return-to-select flow without UI input (the Play action's hotspot click
@@ -1838,7 +1904,10 @@ int App::run() {
         log("[app] initialization failed");
         code = 1;
     } else {
-        if (cli_.screenshot) {
+        if (cli_.localDuoTest) {
+            code = testLocalDuo();
+            closeLocalDuo();
+        } else if (cli_.screenshot) {
             if (!cli_.imports.empty()) importPaths(cli_.imports, true);
             code = runScreenshot();
         } else {

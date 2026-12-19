@@ -363,6 +363,7 @@ void SongSelectScreen::draw(Renderer& renderer, double now, float w, float h) {
 
         // Difficulty icon row (selected = bright + halo + cone beam).
         for (int d = 0; d < kDifficultyCount; ++d) {
+            if (!L.available[static_cast<std::size_t>(d)]) continue; // only the song's real difficulty
             const bool selected = difficultyFromIndex(d) == difficulty_;
             const bool hovered = hoverControl_ == static_cast<int>(detail::Control::DiffIcon) && hoverIndex_ == d;
             drawDifficultyIcon(renderer, difficultyFromIndex(d), L.iconCenters[static_cast<std::size_t>(d)],
@@ -474,9 +475,14 @@ void SongSelectScreen::draw(Renderer& renderer, double now, float w, float h) {
 
                 const float blockCx = blockX + blockW * 0.5f;
                 const Color ink = Color::hex(0x101010);
-                text(renderer, intText(item.displayRanking(difficulty_)), blockCx, yc - 10.0f, 32.0f, ink,
+                // The block always shows the song's REAL difficulty: when the
+                // current selection is not that song's difficulty (e.g. an AT-only
+                // song while the selected difficulty is IN), fall back to the
+                // song's own difficulty.
+                const Difficulty rowDiff = item.hasDifficulty(difficulty_) ? difficulty_ : item.defaultDifficulty();
+                text(renderer, intText(item.displayRanking(rowDiff)), blockCx, yc - 10.0f, 32.0f, ink,
                     TextAlign::Center, TextVAlign::Middle, blockW - 10.0f);
-                text(renderer, difficultyLabel(difficulty_), blockCx, yc + 18.0f, 13.0f, ink, TextAlign::Center,
+                text(renderer, difficultyLabel(rowDiff), blockCx, yc + 18.0f, 13.0f, ink, TextAlign::Center,
                     TextVAlign::Middle);
             } else {
                 // Transparent row: 20px title + 28px difficulty number (of the
@@ -489,7 +495,9 @@ void SongSelectScreen::draw(Renderer& renderer, double now, float w, float h) {
                 }
                 const float textLeft = rowX + 16.0f;
                 const float rightEdge = rowX + kUnselectedRowW - 16.0f;
-                const std::string number = intText(item.displayRanking(difficulty_));
+                // Number of the song's REAL difficulty (see selected-row note).
+                const Difficulty rowDiff = item.hasDifficulty(difficulty_) ? difficulty_ : item.defaultDifficulty();
+                const std::string number = intText(item.displayRanking(rowDiff));
                 const float numberW = measureText(renderer, number, 28.0f);
                 text(renderer, number, rightEdge, yc, 28.0f, Color::white(), TextAlign::Right, TextVAlign::Middle);
                 text(renderer, item.title, textLeft, yc, 20.0f, Color::white(), TextAlign::Left, TextVAlign::Middle,
@@ -623,27 +631,33 @@ void SongSelectScreen::draw(Renderer& renderer, double now, float w, float h) {
         // White difficulty block container.
         renderer.fillSkewedRect(L.whiteContainer, kSkew, Color::white());
 
+        // Effective difficulty of the selected song: the current selection when
+        // that song really ships it, else the song's own real difficulty.
+        const Difficulty songDiff = song->hasDifficulty(difficulty_) ? difficulty_ : song->defaultDifficulty();
+
         // Difficulty cells: highlight amounts handle the 0.3s fade-out of the
         // old cell + 0.3s fade-in of the new one. List numbers, the selected
-        // row's block, the icons and the score always reflect difficulty_
-        // immediately; only this highlight animates.
+        // row's block, the icons and the score always reflect the song's real
+        // difficulty immediately; only this highlight animates.
         float highlight[kDifficultyCount] = {0.0f, 0.0f, 0.0f, 0.0f};
         if (diffAnimActive_) {
             const float elapsed = time_ - diffAnimStart_;
             if (elapsed < kDiffAnimSeconds) {
                 const float u = clamp01(elapsed / kDiffAnimSeconds);
-                highlight[difficultyIndex(diffAnimFrom_)] = 1.0f - u;
+                if (song->hasDifficulty(diffAnimFrom_)) highlight[difficultyIndex(diffAnimFrom_)] = 1.0f - u;
             } else {
                 const float u = clamp01((elapsed - kDiffAnimSeconds) / kDiffAnimSeconds);
-                highlight[difficultyIndex(diffAnimTo_)] = u;
+                if (song->hasDifficulty(diffAnimTo_)) highlight[difficultyIndex(diffAnimTo_)] = u;
             }
         } else {
-            highlight[difficultyIndex(difficulty_)] = 1.0f;
+            highlight[difficultyIndex(songDiff)] = 1.0f;
         }
 
         for (int d = 0; d < kDifficultyCount; ++d) {
+            if (!L.available[static_cast<std::size_t>(d)]) continue; // only the song's real difficulty
             const Difficulty diff = difficultyFromIndex(d);
             const Rect& cell = L.diffCells[static_cast<std::size_t>(d)];
+            if (cell.w <= 0.0f) continue;
             float hAmount = highlight[d];
             const bool hovered = hoverControl_ == static_cast<int>(detail::Control::DiffCell) && hoverIndex_ == d;
             if (hovered && hAmount <= 0.001f) hAmount = 0.0f;
@@ -664,7 +678,7 @@ void SongSelectScreen::draw(Renderer& renderer, double now, float w, float h) {
 
         // Score + accuracy + NEW.
         {
-            const DifficultyRecord rec = records_.get(song->id, difficulty_);
+            const DifficultyRecord rec = records_.get(song->id, songDiff);
             const std::string scoreText = rec.played ? Records::formatScore(rec.score) : std::string("0000000");
             const std::string accText = rec.played ? Records::formatAccuracy(rec.accuracy) : std::string("00.00%");
             const float scoreSize = 38.0f;

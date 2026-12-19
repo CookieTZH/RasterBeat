@@ -9,6 +9,7 @@
 #include "app/App.hpp"
 #include "app/PathUtil.hpp"
 #include "core/Motion.hpp"
+#include "game/NoteGeometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,17 +75,20 @@ std::string formatScore(int score) {
 // ===========================================================================
 
 void App::drawPlay(double now) {
-    drawStage(now);
+    if (local_.partner) { drawLocalPlayer(false); return; }
+    if (!playSession_) return;
+    drawStage(now, *playSession_);
     drawHud(now);
     if (overlay_ == Overlay::Pause) {
         drawPauseDialog(now);
     } else if (overlay_ == Overlay::Result) {
         drawResultDialog(now);
     }
+    if (duel_) drawDuelStatus();
 }
 
-void App::drawStage(double /*now*/) {
-    if (!playChart_ || !playSession_) return;
+void App::drawStage(double /*now*/, const GameSession& session) {
+    if (!playChart_) return;
     const Chart& chart = *playChart_;
     const double t = playVisualTime_;
     const Rect stage = stageRect();
@@ -92,7 +96,6 @@ void App::drawStage(double /*now*/) {
     const float stageH = stage.h;
     const float W = winW_;
     const float H = winH_;
-    const double noteSpeed = static_cast<double>(settings_.noteSpeed);
 
     // ---- backdrop: blurred cover + darkening + top/bottom shade -------------
     renderer_.fillRect({0.0f, 0.0f, W, H}, Color::hex(0x06070C));
@@ -114,8 +117,8 @@ void App::drawStage(double /*now*/) {
     // Subtle stage frame so the 16:9 playfield reads as a separate layer.
     renderer_.strokeRoundRect(stage, 0.0f, Color::white(0.05f), 1.0f);
 
-    const std::vector<NoteRuntimeState>& states = playSession_->states();
-    const auto& records = playSession_->records();
+    const std::vector<NoteRuntimeState>& states = session.states();
+    const auto& records = session.records();
 
     // ---- optional community resource-pack skin ------------------------------
     // A selected pack replaces the Tap/Drag/Flick note art and the Perfect/Good
@@ -176,21 +179,20 @@ void App::drawStage(double /*now*/) {
 
     for (std::size_t ni = 0; ni < chart.notes.size(); ++ni) {
         const Note& note = chart.notes[ni];
-        if (note.lineIndex < 0 || note.lineIndex >= static_cast<int>(chart.lines.size())) continue;
-        const JudgeLine& line = chart.lines[static_cast<std::size_t>(note.lineIndex)];
-        const LineState ls = line.stateAt(t);
-        const float lineAlpha = clamp01(static_cast<float>(ls.alpha));
-        if (lineAlpha <= 0.01f) continue;
+        // Shared pure geometry with GameSession's pointer hit test: the note
+        // position depends only on chart data (floorPosition, floorAt(),
+        // note.speed) and the line's state at `t`; the player's scroll speed
+        // setting is intentionally not part of it (Phigros lines control speed).
+        const rb::NoteGeometry geo = rb::noteGeometryAt(chart, static_cast<int>(ni), t);
+        if (!geo.valid) continue;
+        // RPE/Phira alpha semantics: 0..1 alpha only fades the judge line and
+        // its notes keep rendering (charts commonly hide a line while its notes
+        // stay visible); a negative alpha means "hide the line and every note
+        // on it", so those notes are skipped here. The line drawing above is
+        // gated separately by lineAlpha.
+        if (geo.lineHidesNote) continue;
 
-        const double dHead = (note.floorPosition - line.floorAt(t)) * note.speed * noteSpeed * kPgrHeight * stageH;
-        double dTail = dHead;
-        if (note.type == NoteType::Hold) {
-            const double bodyLen = (line.floorAt(note.time + note.holdTime) - line.floorAt(note.time)) *
-                                   note.speed * noteSpeed * kPgrHeight * stageH;
-            dTail = dHead + bodyLen;
-        }
-
-        float alpha = clamp01(static_cast<float>(note.alpha)) * lineAlpha;
+        float alpha = clamp01(static_cast<float>(note.alpha));
         bool headVisible = true;
         bool bodyVisible = true;
         if (note.fake) {
@@ -224,25 +226,26 @@ void App::drawStage(double /*now*/) {
         }
         if (alpha <= 0.01f && !(note.isHold() && bodyVisible)) continue;
 
-        const bool above = !note.below;
-        const float vHead = above ? static_cast<float>(dHead) : -static_cast<float>(dHead);
-        const float vTail = above ? static_cast<float>(dTail) : -static_cast<float>(dTail);
-        if (std::fabs(vHead) > stageH * 1.55f && std::fabs(vTail) > stageH * 1.55f) continue;
+        const bool above = geo.above;
+        const float vHead = static_cast<float>(geo.vHead) * stageH;
+        const float vTail = static_cast<float>(geo.vTail) * stageH;
+        const float localCull = stageH * 1.55f;
+        if (std::min(vHead, vTail) > localCull || std::max(vHead, vTail) < -localCull) continue;
 
-        const float cx = stage.x + (0.5f + static_cast<float>(ls.x)) * stageW;
-        const float cy = stage.y + (0.5f - static_cast<float>(ls.y)) * stageH;
-        const float theta = degToRad(static_cast<float>(ls.rotation));
-        const float ct = std::cos(theta);
-        const float stn = std::sin(theta);
-        const float u = static_cast<float>(note.positionX * kPgrWidth * stageW);
+        const float cx = stage.x + static_cast<float>(geo.cx) * stageH;
+        const float cy = stage.y + static_cast<float>(geo.cy) * stageH;
+        const float theta = std::atan2(static_cast<float>(geo.sinTheta), static_cast<float>(geo.cosTheta));
+        const float ct = static_cast<float>(geo.cosTheta);
+        const float stn = static_cast<float>(geo.sinTheta);
+        const float u = static_cast<float>(geo.u) * stageH;
         auto map = [&](float uu, float vv, float& ox, float& oy) {
             ox = cx + uu * ct + vv * stn;
             oy = cy + uu * stn - vv * ct;
         };
 
         const Color color = noteColor(note.type);
-        const float noteW = std::clamp(static_cast<float>(note.size), 0.5f, 2.0f) * 0.105f * stageW;
-        const float headH = (note.type == NoteType::Drag ? 0.014f : 0.018f) * stageH;
+        const float noteW = static_cast<float>(geo.headWidth) * stageH;
+        const float headH = static_cast<float>(geo.headHeight) * stageH;
         // Resource-pack note art applies to Tap/Drag/Flick only; Hold always uses
         // the built-in bar (its atlas frames are not scanned by the app layer).
         const int packIdx = note.type == NoteType::Tap ? 0 : note.type == NoteType::Drag ? 1 : note.type == NoteType::Flick ? 2 : -1;
@@ -364,8 +367,8 @@ void App::drawStage(double /*now*/) {
         const JudgeLine& line = chart.lines[static_cast<std::size_t>(note.lineIndex)];
         const double posTime = it->tail ? note.endTime() : note.time;
         const LineState ls = line.stateAt(posTime);
-        const float lineAlpha = clamp01(static_cast<float>(ls.alpha));
-        if (lineAlpha <= 0.01f) continue;
+        // Hit effects belong to the judgement, not to the line's visibility:
+        // they stay visible even while the judge line itself is faded out.
         const float cx = stage.x + (0.5f + static_cast<float>(ls.x)) * stageW;
         const float cy = stage.y + (0.5f - static_cast<float>(ls.y)) * stageH;
         const float theta = degToRad(static_cast<float>(ls.rotation));
@@ -380,7 +383,7 @@ void App::drawStage(double /*now*/) {
             const int frame = respack::hitFxFrameAt(*packCfg, elapsed);
             const respack::UvRect uv = respack::hitFxFrameUv(*packCfg, packHitFx->width(), packHitFx->height(), frame);
             const float remaining = std::max(0.0f, packCfg->hitFxDuration - elapsed);
-            const float alpha = std::clamp(remaining / 0.12f, 0.0f, 1.0f) * lineAlpha;
+            const float alpha = std::clamp(remaining / 0.12f, 0.0f, 1.0f);
             const float baseSize = 0.20f * stageW * std::max(0.3f, packCfg->hitFxScale) * (it->tail ? 1.22f : 1.0f);
             ImageOptions io;
             io.radius = 0.0f;
@@ -408,7 +411,7 @@ void App::drawStage(double /*now*/) {
                     const float dist = (17.0f + 50.0f * e) * scale;
                     const float sz = std::max(0.7f, 2.8f - 1.9f * p);
                     renderer_.fillCircle({sx + std::cos(ang) * dist, sy + std::sin(ang) * dist}, sz,
-                        withAlpha(pc, 0.9f * fade * lineAlpha));
+                        withAlpha(pc, 0.9f * fade));
                 }
             }
             continue;
@@ -428,9 +431,9 @@ void App::drawStage(double /*now*/) {
         if (it->judgement != Judgement::Miss) {
             renderer_.fillCircle({sx, sy}, (24.0f + 34.0f * e) * scale, withAlpha(color, 0.12f * fade));
             renderer_.drawRing({sx, sy}, (15.0f + 46.0f * e) * scale, 3.8f - 1.8f * p,
-                withAlpha(color, 0.92f * fade * lineAlpha));
+                withAlpha(color, 0.92f * fade));
             renderer_.drawRing({sx, sy}, (8.0f + 25.0f * e) * scale, 2.6f - 1.3f * p,
-                withAlpha(brighten(color, 0.45f), 0.62f * fade * fade * lineAlpha));
+                withAlpha(brighten(color, 0.45f), 0.62f * fade * fade));
             int count = 8;
             if (it->judgement == Judgement::Good) count = 5;
             else if (it->judgement == Judgement::Bad) count = 3;
@@ -442,10 +445,10 @@ void App::drawStage(double /*now*/) {
                 const float dist = (17.0f + 50.0f * e) * scale;
                 const float sz = std::max(0.7f, (2.8f - 1.9f * p) * (it->judgement == Judgement::Perfect ? 1.0f : 0.82f));
                 renderer_.fillCircle({sx + std::cos(ang) * dist, sy + std::sin(ang) * dist}, sz,
-                    withAlpha(brighten(color, 0.35f), 0.9f * fade * lineAlpha));
+                    withAlpha(brighten(color, 0.35f), 0.9f * fade));
             }
         } else {
-            renderer_.drawRing({sx, sy}, 9.0f + 15.0f * e, 2.0f * fade, withAlpha(color, 0.42f * fade * lineAlpha));
+            renderer_.drawRing({sx, sy}, 9.0f + 15.0f * e, 2.0f * fade, withAlpha(color, 0.42f * fade));
         }
     }
     renderer_.popClip();

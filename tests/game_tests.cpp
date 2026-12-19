@@ -12,6 +12,7 @@
 
 #include "chart/Chart.hpp"
 #include "game/GameSession.hpp"
+#include "game/NoteGeometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -128,27 +129,57 @@ double stageX(double positionX) {
     return 0.5 + static_cast<double>(kPgrWidth) * positionX;
 }
 
+// Give a buildChart() chart the scroll state Chart::finalize() would produce:
+// every line gets its default speed span (floorAt(t) = t) and every note gets
+// floorPosition = floorAt(note.time). buildChart() leaves both at 0, which puts
+// every note on its judge line at all times; tests that exercise the note's
+// on-screen position (above/below the line, hold tails, rotation) need this.
+void enableMotion(Chart& chart) {
+    for (JudgeLine& line : chart.lines) line.finalize();
+    for (Note& note : chart.notes) {
+        if (note.lineIndex < 0 || note.lineIndex >= static_cast<int>(chart.lines.size())) continue;
+        note.floorPosition = chart.lines[static_cast<std::size_t>(note.lineIndex)].floorAt(note.time);
+    }
+}
+
+// Expected vertical screen position (yNorm, 0 = top) of a note's head on a
+// static, unrotated line with the default scroll speed, evaluated at `time`:
+//   above: y = 0.5 - (note.time - time) * note.speed * kPgrHeight
+//   below: y = 0.5 + (note.time - time) * note.speed * kPgrHeight
+// (positive dHead is "above" the line; a note that has not reached the line
+// yet sits above it, and a below note mirrors that).
+double noteHeadY(double noteTime, double time, bool below = false, double speed = 1.0) {
+    const double dHead = (noteTime - time) * speed * static_cast<double>(kPgrHeight);
+    return 0.5 - (below ? -dHead : dHead);
+}
+
+constexpr double kStageAspect = 16.0 / 9.0; // test-side mirror of NoteGeometry.hpp
+
 // ---------------------------------------------------------------------------
 // Input helpers
 // ---------------------------------------------------------------------------
 
-void press(GameSession& session, double time, int slot = 0, bool pointer = false, double xNorm = 0.5) {
+void press(GameSession& session, double time, int slot = 0, bool pointer = false, double xNorm = 0.5,
+    double yNorm = 0.5) {
     InputEvent event;
     event.time = time;
     event.slot = slot;
     event.down = true;
     event.pointer = pointer;
     event.xNorm = xNorm;
+    event.yNorm = yNorm;
     session.onInput(event);
 }
 
-void release(GameSession& session, double time, int slot = 0, bool pointer = false, double xNorm = 0.5) {
+void release(GameSession& session, double time, int slot = 0, bool pointer = false, double xNorm = 0.5,
+    double yNorm = 0.5) {
     InputEvent event;
     event.time = time;
     event.slot = slot;
     event.down = false;
     event.pointer = pointer;
     event.xNorm = xNorm;
+    event.yNorm = yNorm;
     session.onInput(event);
 }
 
@@ -271,6 +302,7 @@ struct InputSpec {
     bool down = true;
     bool pointer = false;
     double xNorm = 0.5;
+    double yNorm = 0.5;
 };
 
 struct Snapshot {
@@ -289,6 +321,7 @@ InputEvent toEvent(const InputSpec& spec) {
     event.down = spec.down;
     event.pointer = spec.pointer;
     event.xNorm = spec.xNorm;
+    event.yNorm = spec.yNorm;
     return event;
 }
 
@@ -1148,15 +1181,21 @@ void test_pointer_selection() {
             release(s, 2.080, 100, true);
         }
     }
-    // Time distance is the primary key: the pointer is far from A's x and close
-    // to B's x, but A is 30 ms away and B is 50 ms away => A is selected.
+    // Time distance is the primary key among notes the click actually lands on:
+    // A (2.0, x 0.5) and B (2.08, x 0.528125) both overlap the click at
+    // (0.535, 0.5); the click is closer to B's x, but A is 30 ms away and B is
+    // 50 ms away => A is selected.
     {
-        const Chart chart = buildChart({tap(2.0, 0, -2.0), tap(2.08, 1, 2.0)}, 2); // A x=0.3875, B x=0.6125
+        const Chart chart = buildChart({tap(2.0, 0, 0.0), tap(2.08, 1, 0.5)}, 2); // A x=0.5, B x=0.528125
         GameSession s(chart, false);
-        press(s, 2.030, 100, true, 0.95); // x far from both, nearer to B
+        press(s, 2.030, 100, true, 0.535);
         CHECK_INT(s.records().size(), 1);
         CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.030, 0.030);
-        release(s, 2.060, 100, true);
+        release(s, 2.060, 100, true, 0.535);
+        // B is still unjudged; advance to its deadline and let it miss.
+        s.advanceTo(2.4);
+        CHECK_INT(s.records().size(), 2);
+        CHECK_RECORD(s, 1, Judgement::Miss, false, 1, 2.2600001, 0.1800001);
     }
     // Keyboard ignores x: equal time distance (2.05 to both A at 2.0 and B at
     // 2.1) resolves to the lower note index; the next press takes the other.
@@ -1195,22 +1234,346 @@ void test_pointer_selection() {
         CHECK_INT(s.records().size(), 2);
         CHECK_RECORD(s, 1, Judgement::Miss, false, 1, 1.3400001, 0.1800001);
     }
-    // Pointer x outside [0,1] is clamped; NaN x falls back to the stage centre.
+    // Clicks outside the 16:9 stage are letterbox / off-stage positions: they
+    // are never clamped onto edge notes and hit nothing. The four slots still
+    // occupy their down state until released, and the untouched notes later
+    // miss at their deadlines.
     {
         const Chart chart = buildChart({tap(2.0, 0, -2.0), tap(2.0, 1, 2.0)}, 2); // x 0.3875 / 0.6125
+        GameSession s(chart, false);
+        press(s, 2.000, 100, true, -5.0, 0.5); // far left of the stage
+        press(s, 2.000, 101, true, 5.0, 0.5);  // far right of the stage
+        press(s, 2.000, 102, true, 0.50, -0.10); // above the stage
+        press(s, 2.000, 103, true, 0.50, 1.10);  // below the stage
+        CHECK_INT(s.records().size(), 0);
+        release(s, 2.020, 100, true, -5.0, 0.5);
+        release(s, 2.020, 101, true, 5.0, 0.5);
+        release(s, 2.020, 102, true, 0.50, -0.10);
+        release(s, 2.020, 103, true, 0.50, 1.10);
+        s.advanceTo(2.4);
+        CHECK_INT(s.records().size(), 2);
+        CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        CHECK_RECORD(s, 1, Judgement::Miss, false, 1, 2.1800001, 0.1800001);
+    }
+    // A note sitting exactly on the stage's left edge (x = 0) is hittable at
+    // x = 0, but a click just outside the stage is rejected before the hit test
+    // (it is within the head's forgiveness band, yet outside the stage).
+    {
+        const double edgePos = -0.5 / static_cast<double>(kPgrWidth);
+        const Chart chart = buildChart({tap(2.0, 0, edgePos)}, 1);
+        CHECK_NEAR(stageX(edgePos), 0.0, 1e-12);
         {
             GameSession s(chart, false);
-            press(s, 2.000, 100, true, -5.0); // clamps to 0.0 => A is nearer
+            press(s, 2.000, 100, true, 0.0, 0.5);
+            CHECK_INT(s.records().size(), 1);
             CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
         }
         {
             GameSession s(chart, false);
-            press(s, 2.000, 100, true, 5.0); // clamps to 1.0 => B is nearer
-            CHECK_RECORD(s, 0, Judgement::Perfect, false, 1, 2.000, 0.0);
+            press(s, 2.000, 100, true, -0.01, 0.5); // off stage, not clamped
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.020, 100, true, -0.01, 0.5);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+    }
+    // Non-finite x or y falls back to the stage centre axis (0.5) independently;
+    // notes at the centre are still hittable that way.
+    {
+        const Chart chart = buildChart({tap(2.0), tap(2.0)});
+        GameSession s(chart, false);
+        press(s, 2.000, 100, true, std::nan(""), 0.5); // x -> 0.5, y = 0.5
+        press(s, 2.000, 101, true, 0.5, std::nan("")); // x = 0.5, y -> 0.5
+        CHECK_INT(s.records().size(), 2);
+        CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
+        CHECK_RECORD(s, 1, Judgement::Perfect, false, 1, 2.000, 0.0);
+    }
+}
+
+// --- 10b. Pointer hit geometry: the click must land on the drawn note ------
+void test_pointer_hit_geometry() {
+    // A click on empty stage space scores nothing: it neither judges nor
+    // consumes a note, and the note later misses at its deadline. (No motion
+    // needed: the note sits at its judge line, x=0.5, y=0.5, at t=2.0.)
+    {
+        const Chart chart = buildChart({tap(2.0, 0, 0.0)});
+        {
+            GameSession s(chart, false);
+            press(s, 2.000, 100, true, 0.50, 0.25); // empty space above the note
+            CHECK_INT(s.records().size(), 0);
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.020, 100, true, 0.50, 0.25);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+        {
+            // On the judge line but beside the note (head half width is
+            // 0.105/2 stage widths plus tolerance, about 0.057 in xNorm).
+            GameSession s(chart, false);
+            press(s, 2.000, 100, true, 0.62, 0.50);
+            CHECK_INT(s.records().size(), 0);
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.020, 100, true, 0.62, 0.50);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+    }
+
+    // The click has to match the note's actual screen position. With scroll
+    // motion enabled, a note at 2.0 (positionX +2, x = 0.6125) is still 0.03
+    // stage units above the line 50 ms early: y = 0.5 - 0.05 * 1.0 * 0.6 = 0.47.
+    // Clicking that spot hits; clicking the old "anywhere on the stage" points
+    // (the judge line at y = 0.5, or the mirrored spot at 0.53) does not.
+    {
+        Chart chart = buildChart({tap(2.0, 0, 2.0)});
+        enableMotion(chart);
+        const double x = stageX(2.0);
+        const double y = noteHeadY(2.0, 1.95);
+        CHECK_NEAR(x, 0.6125, 1e-6);
+        CHECK_NEAR(y, 0.47, 1e-7);
+        {
+            GameSession s(chart, false);
+            press(s, 1.950, 100, true, x, y);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 1.950, -0.050);
+            release(s, 1.970, 100, true, x, y);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
         }
         {
             GameSession s(chart, false);
-            press(s, 2.000, 100, true, std::nan("")); // 0.5 => tie, lowest index A
+            press(s, 1.950, 100, true, x, 0.50); // judge line: the note is 0.03 above
+            press(s, 1.950, 101, true, x, 0.53); // mirrored position below the line
+            CHECK_INT(s.records().size(), 0);
+            CHECK_INT(s.records().size(), 0);
+            release(s, 1.970, 100, true, x, 0.50);
+            release(s, 1.970, 101, true, x, 0.53);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+    }
+
+    // Above vs below: at 2.05 a note at 2.1 is 0.03 stage units from the line.
+    // The normal (above) note is at y = 0.47 and the below note at y = 0.53;
+    // each is only hittable on its own side, and the judge line (0.50) is
+    // outside both heads' vertical tolerance.
+    {
+        Note lower = tap(2.1, 0, 0.0);
+        lower.below = true;
+        Chart chart = buildChart({tap(2.1, 0, 0.0), lower}, 1);
+        enableMotion(chart);
+        CHECK_NEAR(noteHeadY(2.1, 2.05), 0.47, 1e-7);
+        CHECK_NEAR(noteHeadY(2.1, 2.05, true), 0.53, 1e-7);
+        {
+            GameSession s(chart, false);
+            press(s, 2.050, 100, true, 0.50, 0.53); // below note (index 1)
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 1, 2.050, -0.050);
+            release(s, 2.070, 100, true, 0.50, 0.53);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 2);
+            CHECK_RECORD(s, 1, Judgement::Miss, false, 0, 2.2800001, 0.1800001);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.050, 100, true, 0.50, 0.47); // above note (index 0)
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.050, -0.050);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.050, 100, true, 0.50, 0.50); // judge line: on neither note
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.070, 100, true, 0.50, 0.50);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 2);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.2800001, 0.1800001);
+            CHECK_RECORD(s, 1, Judgement::Miss, false, 1, 2.2800001, 0.1800001);
+        }
+    }
+
+    // Rotated judge line: rotation 90 deg clockwise, line x offset 0.25. The
+    // note (positionX +2, at 2.0) sits at local u = 2 * 0.05625 * 16/9 = 0.2
+    // stage units along the line, which now points down: at hit time its head is
+    //   xNorm = 0.5 + 0.25 = 0.75, y = 0.5 + 0.2 = 0.70,
+    // not at the old x-only estimate (0.8625, 0.50). A 50 ms early click lands
+    // at x = 0.75 + 0.03 / (16/9) = 0.766875, y = 0.70 because the head offset
+    // rotates with the line too. The head rectangle rotates as well: its long
+    // axis (local u) runs along screen y and its short axis (local v) along
+    // screen x.
+    {
+        Chart chart = buildChart({tap(2.0, 0, 2.0)}, 1);
+        chart.lines[0].moveX.push_back({0.0, 100.0, 0.25, 0.25, Ease{}});
+        chart.lines[0].rotate.push_back({0.0, 100.0, 90.0, 90.0, Ease{}});
+        enableMotion(chart);
+        const double u = 2.0 * static_cast<double>(kPgrWidth) * kStageAspect; // 0.2
+        const double cx = (0.5 + 0.25) * kStageAspect;
+        const double expectedX = cx / kStageAspect; // 0.75
+        const double expectedY = 0.50 + u;          // 0.70
+        CHECK_NEAR(expectedX, 0.75, 1e-6);
+        CHECK_NEAR(expectedY, 0.70, 1e-6);
+        {
+            const NoteGeometry geo = noteGeometryAt(chart, 0, 2.0);
+            CHECK_TRUE(geo.valid);
+            CHECK_TRUE(geo.above);
+            CHECK_NEAR(geo.u, u, 1e-12);
+            CHECK_NEAR(geo.headX / kStageAspect, expectedX, 1e-9);
+            CHECK_NEAR(geo.headY, expectedY, 1e-9);
+            CHECK_TRUE(hitTestNote(geo, expectedX, expectedY, true));
+            CHECK_TRUE(!hitTestNote(geo, expectedX, 0.50, true));
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.000, 100, true, expectedX, expectedY);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
+            release(s, 2.020, 100, true, expectedX, expectedY);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.000, 100, true, 0.75, 0.50);               // line centre, not the note
+            press(s, 2.000, 101, true, stageX(2.0) + 0.25, 0.50); // old x-only estimate
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.020, 100, true, 0.75, 0.50);
+            release(s, 2.020, 101, true, stageX(2.0) + 0.25, 0.50);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+        {
+            // 50 ms early: vHead = +0.03 along the rotated normal (+x on
+            // screen), so the head is at xNorm = 0.766875, y = 0.70.
+            GameSession s(chart, false);
+            press(s, 1.950, 100, true, 0.75 + 0.03 / kStageAspect, 0.70);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 1.950, -0.050);
+        }
+        {
+            // 0.07 off along the rotated long axis (screen y) still lands on
+            // the head; 0.03 off across the short axis (screen x, 0.0533 stage
+            // units) is outside the 0.009 + 0.008 half height.
+            GameSession s(chart, false);
+            press(s, 2.000, 100, true, 0.75, 0.70 + 0.070); // on the head
+            press(s, 2.000, 101, true, 0.75 + 0.030, 0.70); // across the head
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
+        }
+    }
+
+    // Hold: a click on the visible body (not the head) starts the hold, and a
+    // click on the head does too; a click beside the narrower body misses.
+    // hold(3.0, 0.5): at t=3.0 the head is at (0.5, 0.5) and the body runs up
+    // to y = 0.5 - 0.5 * 1.0 * 0.6 = 0.20. Body half width is
+    // 0.72 * 0.105 * 16/9 / 2 = 0.0672 stage units (+0.008 tolerance), i.e.
+    // 0.0423 in xNorm, narrower than the head's 0.057.
+    {
+        Chart chart = buildChart({hold(3.0, 0.5, 0, 0.0)}, 1);
+        enableMotion(chart);
+        {
+            GameSession s(chart, false);
+            press(s, 3.000, 100, true, 0.50, 0.25); // on the body, far from the head
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 3.000, 0.0);
+            release(s, 3.050, 100, true, 0.50, 0.25); // released early => tail Miss
+            CHECK_INT(s.records().size(), 2);
+            CHECK_RECORD(s, 1, Judgement::Miss, true, 0, 3.050, -0.450);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 3.000, 100, true, 0.50, 0.50); // on the head
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 3.000, 0.0);
+            s.advanceTo(3.6); // held through: tail completes at 3.5
+            CHECK_INT(s.records().size(), 2);
+            CHECK_RECORD(s, 1, Judgement::Perfect, true, 0, 3.500, 0.0);
+            release(s, 3.600, 100, true, 0.50, 0.50);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 3.000, 100, true, 0.56, 0.25); // beside the narrow body
+            CHECK_INT(s.records().size(), 0);
+            release(s, 3.020, 100, true, 0.56, 0.25);
+            s.advanceTo(3.6);
+            CHECK_INT(s.records().size(), 2); // head Miss at 3.18..., tail Miss at 3.5
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 3.1800001, 0.1800001);
+            CHECK_RECORD(s, 1, Judgement::Miss, true, 0, 3.500, 0.0);
+        }
+    }
+
+    // A Hold stays anchored after its head time; a speed change affects the
+    // remaining tail distance, not the position of the consumed head.
+    {
+        Chart chart = buildChart({hold(3.0, 1.0)}, 1);
+        chart.lines[0].speed.push_back({3.5, 4.0, 2.0, 2.0, Ease{}});
+        enableMotion(chart);
+        const auto before = noteGeometryAt(chart, 0, 2.75);
+        const auto during = noteGeometryAt(chart, 0, 3.75);
+        const auto atEnd = noteGeometryAt(chart, 0, 4.0);
+        CHECK_NEAR(before.vHead, 0.25 * kPgrHeight, 1e-8);
+        CHECK_NEAR(during.vHead, 0.0, 1e-8);
+        CHECK_NEAR(during.vTail, 0.5 * kPgrHeight, 1e-8);
+        CHECK_NEAR(atEnd.vTail, 0.0, 1e-8);
+    }
+
+    // The time window is unchanged: clicking the note's drawn position 190 ms
+    // early still does not score, while a click on its drawn position exactly at
+    // the Bad boundary (180 ms late) scores Bad.
+    {
+        Chart chart = buildChart({tap(2.0, 0, 0.0)});
+        enableMotion(chart);
+        {
+            GameSession s(chart, false);
+            const double earlyY = noteHeadY(2.0, 1.81); // 0.5 - 0.19 * 0.6 = 0.386
+            CHECK_NEAR(earlyY, 0.386, 1e-7);
+            press(s, 1.810, 100, true, 0.50, earlyY);
+            CHECK_INT(s.records().size(), 0);
+            release(s, 1.820, 100, true, 0.50, earlyY);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+        {
+            GameSession s(chart, false);
+            const double lateY = noteHeadY(2.0, 2.18); // 0.5 - (-0.18) * 0.6 = 0.608
+            CHECK_NEAR(lateY, 0.608, 1e-7);
+            press(s, 2.180, 100, true, 0.50, lateY);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Bad, false, 0, 2.180, 0.180);
+        }
+    }
+
+    // Keyboard (non-pointer) slots remain position-agnostic: a press at 2.10
+    // scores Good (+0.10) even though the note is drawn at y = 0.56 then, while
+    // a pointer at the judge line (0.50) misses; a non-pointer event with
+    // xNorm/yNorm at a stage corner still hits.
+    {
+        Chart chart = buildChart({tap(2.0, 0, 0.0)});
+        enableMotion(chart);
+        CHECK_NEAR(noteHeadY(2.0, 2.10), 0.56, 1e-7);
+        {
+            GameSession s(chart, false);
+            press(s, 2.100, 0); // keyboard slot, position ignored
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Good, false, 0, 2.100, 0.100);
+            release(s, 2.120, 0);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.100, 100, true, 0.50, 0.50); // pointer on the judge line misses
+            CHECK_INT(s.records().size(), 0);
+            release(s, 2.120, 100, true, 0.50, 0.50);
+            s.advanceTo(2.4);
+            CHECK_INT(s.records().size(), 1);
+            CHECK_RECORD(s, 0, Judgement::Miss, false, 0, 2.1800001, 0.1800001);
+        }
+        {
+            GameSession s(chart, false);
+            press(s, 2.000, 0, false, 0.0, 0.0); // corner coords, non-pointer => hit
+            CHECK_INT(s.records().size(), 1);
             CHECK_RECORD(s, 0, Judgement::Perfect, false, 0, 2.000, 0.0);
         }
     }
@@ -1827,6 +2190,7 @@ int main() {
         {"hold_across_miss_deadlines", test_hold_across_miss_deadlines},
         {"autoplay", test_autoplay},
         {"pointer_selection", test_pointer_selection},
+        {"pointer_hit_geometry", test_pointer_hit_geometry},
         {"equal_time_ordering", test_equal_time_ordering},
         {"score_and_flags", test_score_and_flags},
         {"input_clamping_and_invalid", test_input_clamping_and_invalid},

@@ -98,7 +98,12 @@ struct LineState {
     double x = 0.0;       // horizontal offset from centre, in screen widths (-0.5 .. 0.5)
     double y = 0.0;       // vertical offset from centre, in screen heights, positive up
     double rotation = 0.0; // degrees, clockwise positive on screen
-    double alpha = 1.0;
+    double alpha = 1.0;   // 0..1 opacity for drawing the judge line itself
+    // Sign-preserving alpha as authored: -1..1. RPE/Phira treat a negative
+    // alpha as "hide the judge line and every note on it"; 0..1 only fades
+    // the judge line while its notes keep rendering. `alpha` is clamp01 of
+    // this value, so renderers that only draw the line can keep using it.
+    double rawAlpha = 1.0;
 };
 
 struct JudgeLine {

@@ -118,6 +118,13 @@ void SongSelectScreen::setEntries(const std::vector<LibraryEntry>& entries) {
     int index = previousId.empty() ? -1 : catalog_.indexOfSong(previousId);
     if (index < 0) index = viewOrder_.empty() ? 0 : viewOrder_.front();
     selected_ = index;
+    // A package ships one real difficulty: when the new selection does not
+    // carry the current difficulty, follow the song's own real difficulty.
+    if (const SongItem* song = selectedSong(); song != nullptr && !song->hasDifficulty(difficulty_)) {
+        difficulty_ = song->defaultDifficulty();
+        diffAnimActive_ = false;
+        if (sortMode_ == SortMode::Difficulty) recomputeOrder();
+    }
     clampScroll();
 
     visualDirty_ = true;
@@ -399,6 +406,13 @@ void SongSelectScreen::selectSongInternal(int canonicalIndex, bool ensureVisible
         return;
     }
     selected_ = canonicalIndex;
+    // Follow the newly selected song's real difficulty when the current one is
+    // not available on it (e.g. selecting an AT-only song while IN was selected).
+    if (const SongItem* song = selectedSong(); song != nullptr && !song->hasDifficulty(difficulty_)) {
+        difficulty_ = song->defaultDifficulty();
+        diffAnimActive_ = false;
+        if (sortMode_ == SortMode::Difficulty) recomputeOrder();
+    }
     if (ensureVisible) {
         scrollSelectedToTop();
     } else {
@@ -443,6 +457,11 @@ void SongSelectScreen::changeDifficulty(Difficulty difficulty, bool animate) {
         difficulty_ = difficulty;
         diffAnimActive_ = false;
         return;
+    }
+    // Only the selected song's real difficulty is selectable; any other target
+    // falls back to that song's own real difficulty.
+    if (const SongItem* song = selectedSong(); song != nullptr && !song->hasDifficulty(difficulty)) {
+        difficulty = song->defaultDifficulty();
     }
     if (difficulty == difficulty_) return;
     const Difficulty old = difficulty_;
@@ -642,6 +661,12 @@ detail::Layout SongSelectScreen::buildLayoutFor(float w, float h) const {
     input.selectedView = selectedViewIndex();
     input.playerT = detail::easeInOut(playerT_);
     input.nameWidth = playerNameW_ > 0.0f ? playerNameW_ : fallbackNameWidth();
+    // Only the selected song's REAL difficulty is laid out (one cell / one icon
+    // per package); with no songs the legacy four-slot layout is kept.
+    input.available = {true, true, true, true};
+    if (const SongItem* song = selectedSong(); song != nullptr) {
+        input.available = song->available;
+    }
     return detail::buildLayout(input);
 }
 
@@ -660,6 +685,7 @@ Hotspots SongSelectScreen::hotspotsFor(float w, float h) const {
         L.circleR * 2.0f};
     out.start = aabb(L.startBox);
     for (int i = 0; i < kDifficultyCount; ++i) {
+        if (!L.available[static_cast<std::size_t>(i)]) continue; // real difficulty only: empty hotspot
         out.difficultyCells[static_cast<std::size_t>(i)] = aabb(L.diffCells[static_cast<std::size_t>(i)]);
         const Vec2& c = L.iconCenters[static_cast<std::size_t>(i)];
         const float half = L.iconSize * 0.5f + 8.0f;

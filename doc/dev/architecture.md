@@ -2,11 +2,11 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
+> 适用版本 v0.2.0dev1 ｜ 更新 2026-12-19 ｜ 状态 稳定
 >
 > 对应代码 `src/`、`CMakeLists.txt`
 
-本文说明当前可运行构建的分层结构、选歌与一次游玩的完整数据流，以及音频时钟、判定、渲染与导入之间的边界；不讲具体操作，操作见[主指引](../guide.md)与[选歌界面指引](../guides/song-select-guide.md)。
+本文说明当前可运行构建的分层结构、选歌与一次游玩的完整数据流，以及音频时钟、判定、渲染、导入与社区/联机之间的边界；不讲具体操作，操作见[主指引](../guide.md)、[选歌界面指引](../guides/song-select-guide.md)与[社区与联机指南](../guides/community-guide.md)。
 
 ## 分层与边界
 
@@ -21,6 +21,7 @@ main.cpp / app/*          窗口、事件循环、页面、输入屏蔽、截图
         ├── phigros/*     Phigros 风格选歌：目录/成绩/布局/输入/预览/转场/绘制
         ├── render/*      OpenGL 3.3 批处理渲染器、字体/图标图集、纹理、截图、斜切/多边形原语
         ├── ui/*          Fluent 3 主题、动效与即时模式控件
+        ├── community/*   在线搜谱、本地 RKS/TapTap 状态机、局域网房间协议与匹配
         ├── platform/*    SDL 窗口 + GL 上下文、DWM、图标、Mesa 软渲染适配
         └── respack/*     社区资源包（Phira / prpr 格式）解析与图集几何
 ```
@@ -31,15 +32,23 @@ main.cpp / app/*          窗口、事件循环、页面、输入屏蔽、截图
 | `src/chart` | 读取官方 v1/v3、RPE/PEZ，统一模型与 `floorPosition`；扫描曲库、导入文件夹/`.pez` | 绘制、播放、评分 |
 | `src/audio` | 解码 OGG/MP3/WAV/FLAC，输出 48 kHz 双声道 F32；由 SDL 消费帧推导 `songTime` | 判定、音符匹配、UI |
 | `src/game` | 判定窗口、Slot 绑定、Hold 尾判、Drag 自动、autoplay、计分与 AP/FC | 读时钟、读音频设备、绘制 |
-| `src/phigros` | 选歌目录/四难度定数、排序与查询、成绩 `records.json`、15s 预览音频、布局与命中区、2s 转场、选歌屏绘制；不自带窗口/GL 上下文 | 谱面解析、判定、游玩 HUD、Fluent 页面 |
+| `src/phigros` | 选歌目录/实际难度定数、排序与查询、成绩 `records.json`、15s 预览音频、布局与命中区、2s 转场、选歌屏绘制；不自带窗口/GL 上下文 | 谱面解析、判定、游玩 HUD、Fluent 页面 |
 | `src/render` | 单着色器批处理 2D 图形、SDF 圆角/阴影/描边、文本与图标、模糊封面、PNG 截图；斜切平行四边形/正放图片裁切/凸多边形与渐变（`Parallelogram`、`fillSkewedRect`、`drawSkewedImage`、`fillTriangleGradient`） | 业务状态、页面布局 |
 | `src/ui` | 深/浅主题 token、控件、滚动裁剪、弹层/Toast、Windows 11 动效 | 游戏 HUD（由 `app` 直接画） |
+| `src/community` | 搜谱（WinHTTP 调 Phira / Phigros 公开来源）、`.pez` 下载、本地 RKS 估算与 TapTap 设备码状态机、局域网 TCP 房间协议与匹配；不依赖 SDL/GL | 页面绘制、曲库导入、音频 |
 | `src/platform` | Win32 HWND/DWM、窗口图标、ShellExecute、系统偏好、Mesa llvmpipe 自动配置 | 具体页面 |
 | `src/respack` | `info.yml` 容错解析、包扫描、hit_fx/hold 图集 UV 与参数 | 资源包版权判断、贴图渲染 |
 
 ## 选歌与导航
 
-默认启动页是 `Page::SongSelect`（`src/app/SongSelectPage.cpp` 接线 `rb::phigros::SongSelectScreen`）；Fluent 3 的谱面库/设置/关于仍由 `src/app/Pages.cpp` 与 `src/ui` 绘制，两套视觉通过页面切换共存。`src/phi/` 的 Phira 线契约仍未接入构建，与选歌页无关。
+默认启动页是 `Page::SongSelect`（`src/app/SongSelectPage.cpp` 接线 `rb::phigros::SongSelectScreen`）；Fluent 3 的谱面库/设置/关于/Manager/连接/好友页仍由 `src/app/Pages.cpp`、`CommunityPage.cpp`、`FriendsPage.cpp` 与 `src/ui` 绘制，两套视觉通过页面切换共存。`src/phi/` 的 Phira 线契约仍未接入构建，与选歌页无关。
+
+**社区与联机接线（v0.2.0dev1）**：
+
+- **线程模型**：`Search` 的网络请求由 `App` 用 `std::async` 在后台线程执行，完成后在 UI 线程回填结果并提示；同一时刻只允许一个搜索/下载任务，防止泄漏到曲库。`Profile::connectTapTap` 在 UI 线程非阻塞推进设备码状态机（轮询由 `update` 驱动），二维码 URL 不写日志/磁盘。`Room` 为单个非阻塞 TCP 套接字，由 `update` 轮询收发，不建线程；`LocalDuo` 在同一进程内创建第二个 SDL 窗口并共享 `AudioEngine` 主时钟。
+- **页面数据流**：侧栏 `Page::Manager` / `Page::Connect` / `Page::Friends`；`--page manager|connect|friends` 可直接进入。`FriendsPage` 读 `settings_.multiplayer` / `lowSpecAccepted` 与当前选歌（当前谱面卡片）；`Room` 用 `matchId(chartPath, audioPath, difficulty)` 校验双方同曲同音频；结算/退出后回到选歌。`App::recordPlayResult()` 在非自动演示结算时同时写 `records.json` 与 `local-rks.json`。
+- **低配门槛**：`belowRecommendation(ramMiB, cores)`（`< 7680 MiB` 或 `< 4` 线程）在启动时缓存为 `lowSpec_`；设置页据此显示“已了解后果”，未确认时“多人对战”开关被拒绝；取消确认会联动关闭多人对战。
+- **同机双打**：`startLocalDuo` 为目标曲目创建第二个窗口与第二个 `GameSession`，两窗口分别绘制各自 HUD；`updatePlay` 用同一音频时钟推进两套判定；`--local-duo-test` 在内存中驱动事件完成倒计时、击打、暂停/恢复、结算、重试与返回，并把 `p1.png`/`p2.png` 写入用户目录。
 
 ```text
 ChartLibrary.entries() ──► phigros::Catalog（info 扩展键/回退定数/排序）
@@ -52,8 +61,8 @@ Input(鼠标/滚轮/Esc/Enter) ──► SongSelectScreen.update() ──► Act
                                   └─ 成绩：<pref>/records.json（非自动演示结算写；自动演示不写）
 ```
 
-- **返回流**：从选歌进入游玩时 `playReturn_ = SongSelect`，暂停/结算返回按钮显示“返回选歌”；返回后 `reloadRecords()` 并保持选中曲目/难度。从 Fluent 谱面库卡片开始游玩仍返回曲库；`Esc` 在选歌页回 Fluent 谱面库。
-- **四难度**：每个 `LibraryEntry` 生成一个 `SongItem`，含 EZ/HD/IN/AT 定数（显式 `EZRanking/HDRanking/INRanking/ATRanking` 或从 `Level` 回退）。当前一个条目只有一张可玩谱面，四难度共用；成绩按 `songId + difficulty` 分键保存。`--song/--difficulty/--sort/--demo-records` 由 App 解析后调用模块 API；`--demo-records` 只装内存 overlay，不写盘。
+- **返回流**：从选歌进入游玩时 `playReturn_ = SongSelect`，暂停/结算返回按钮显示“返回选歌”；返回后 `reloadRecords()` 并保持选中曲目/难度。Fluent 谱面库不再启动游玩；`Esc` 在选歌页回 Fluent 谱面库。
+- **实际难度**：每个 `LibraryEntry` 生成一个 `SongItem`，对应一张可玩谱面。内部保留 EZ/HD/IN/AT 四个槽位，但只启用该谱面对应的槽位，不派生定数。不同谱面可分别作为独立条目；成绩按 `songId + difficulty` 分键保存。`--song/--difficulty/--sort/--demo-records` 由 App 解析后调用模块 API；`--demo-records` 只装内存 overlay，不写盘。
 - **选歌绘图**：左侧半透明斜带、选中行黑条、难度白块、底部详情条/白块、开始/返回按钮均为 `Parallelogram` 纯色填充；右侧曲绘用 `drawSkewedImage`（图片正放、按斜形裁切）；图标行/光束为自绘线条 + `fillTriangleGradient`；全屏背景用 `blurTexture` + 0.42 黑色 veil 与 0.3s 交叉淡入；图标深色衬底与署名投影用于亮色曲绘可读性（偏差见规格实现说明）。
 - **社区演示曲**：`assets/charts/community-*` 由 `ChartLibrary` 作为 bundled 条目加载（排在原创前），已 `.gitignore`；公开 clone 只有 3 首原创，选歌模块按实际条目数自适应（3–11 个条目）；本地 `community-*` 另含 2026-12-18 加入的官方《Chronologika》IN/HD 验证谱。
 
@@ -124,7 +133,7 @@ App 帧循环（每个 SDL 事件循环帧）
 
 ## 曲库与导入
 
-`ChartLibrary` 构造时扫描用户库（`<pref>/charts`）与附带只读库（`<exe>/assets/charts`），返回 `LibraryEntry` 列表与 `scanIssues`。条目 ID 为 `user:<相对目录>` 或 `bundled:<相对目录>`，用户库在前、附带库在后，各自按 ID 排序。本地附带库有 9 个目录（`community-01..06` 社区曲 + 3 首原创）；社区目录被 `.gitignore`，公开 clone 只有 3 首原创；测试按实际条目数动态断言。
+`ChartLibrary` 构造时扫描用户库（`<pref>/charts`）与附带只读库（`<exe>/assets/charts`），返回 `LibraryEntry` 列表与 `scanIssues`。条目 ID 为 `user:<相对目录>` 或 `bundled:<相对目录>`，用户库在前、附带库在后，各自按 ID 排序。本地附带库有 11 个目录（`community-01..08`：6 首社区演示曲 +《Chronologika》IN/HD 验证谱，另 3 首原创）；社区目录被 `.gitignore`，公开 clone 只有 3 首原创；测试按实际条目数动态断言。
 
 `probeMp3` 读取带大 ID3v2 标签的 MP3 时，会先跳过标签再在 128 KiB 窗口内探测首帧；`city-of-ashes`（1.49 MB 内嵌封面）与 `babaroque`（约 300 KB）因此能得到真实音频时长（146.18s / 149.19s）并标记 `audioDurationKnown=1`，不再回退为 `contentEnd`。
 
@@ -144,9 +153,12 @@ App 帧循环（每个 SDL 事件循环帧）
 | `game_tests` | 判定窗口、Hold、Drag、autoplay、指针、确定性与计分 | 无 SDL / 无时钟 |
 | `audio_smoke` | WAV/MP3/OGG/FLAC 解码、真实设备时钟、暂停/恢复/停止、静音回退 | SDL 音频（设备可选） |
 | `render_smoke` | 渲染器/控件自测（25 项）、4 张烟雾截图与 `--skew-demo` 40 项斜切像素断言 | SDL + OpenGL（Mesa 可） |
-| `phigros_select_smoke` | 选歌模块自测（296 checks）：Catalog/Records/预览窗口/布局/交互/转场/真实音频/截图 14 张 | SDL + OpenGL + 音频（Mesa 可） |
+| `phigros_select_smoke` | 选歌模块自测（322 checks）：Catalog/Records/预览窗口/布局/交互/转场/真实音频/截图 14 张 | SDL + OpenGL + 音频（Mesa 可） |
 | `respack_tests` | info.yml 解析、图集几何、真实预设（可选） | 无 |
 | `integration_tests` | 曲库动态条目（公开 3 首 / 本地 11 个条目）、原创建模 autoplay AP、DFJK/Space 模拟、导入/坏包/穿越、重名；社区曲只验证可加载，不跑长时 autoplay | 无 GUI |
+| `room_tests` | 回环 TCP 房间：握手/房间码与谱面匹配、倒计时与对局同步、断线退出、私有地址校验、`matchId` 与低配判断 | 无 GUI（本机回环网络） |
+| `profile_tests` | 本地 RKS：起始值/70% 门槛/27+3 槽位/满分与自动演示规则、`local-rks.json` 读写与校验；TapTap 状态机 | 无 |
+| `search_tests` | 搜谱离线确定性：Phira/Phigros 来源解析、结果过滤、不覆盖已有下载文件、大小/超时错误映射 | 无（不访问网络） |
 
 失败处理：导出/导入失败返回可读错误并在 UI 显示 Toast；音频设备不可用时 `AudioEngine::init()` 失败并由 App 提示，不进入无时钟假游玩（选歌页预览则静默降级）；GL 版本不足时窗口创建失败并给出 Mesa 提示；损坏设置/成绩回退默认值并保留原文件。
 
@@ -157,7 +169,10 @@ App 帧循环（每个 SDL 事件循环帧）
 - [ ] 导入会话、指针和弦、Space 槽位与全曲 AP 由 `integration_tests` 覆盖；社区曲扫描/可加载在本地 11 条目环境验证，公开 3 首环境通过动态断言。
 - [x] 选歌目录/记录/预览窗口/布局/交互/转场/真实音频/14 张截图由 `phigros_select_smoke` 覆盖；斜切/裁切/多边形由 `render_smoke --skew-demo` 覆盖。
 - [ ] 真实 GPU 驱动、非 100% DPI、长时间游玩与多显示器未在当前虚拟机验证；当前验证使用 Mesa llvmpipe。选歌页触摸滑动未实现。
-- [ ] 四难度共用同一可玩谱面；一目录多谱面的独立难度映射未实现；玩家名/rks 固定、无个人资料页与点击音效。
+- [ ] 一目录多谱面的独立难度映射未实现；玩家名/rks 固定、无个人资料页与点击音效。
+- [ ] 局域网联机经 `room_tests`（同机回环 TCP）与房间界面冒烟验证，未做两台真实设备跨机实测；断线不重连，直接退出对战。
+- [ ] TapTap 设备码流程用桩/模拟授权验证，未在真实 Client ID 下实机扫码；仅做身份确认，不保存凭证、不同步 RKS。
+- [ ] 在线搜谱依赖 Phira / Phigros 外部公开来源，离线给出失败提示且不缓存；Phigros 来源只做检索、不能直接导入；PEC 文本谱面不收录。
 - [ ] 节点式玩法编辑器、Lua 扩展、谱面编辑器与打包尚未实现，不在本架构范围内；`src/phi/` 的 Phira 线仍是下一阶段契约。
 
 ## 变更记录
@@ -167,6 +182,7 @@ App 帧循环（每个 SDL 事件循环帧）
 | 2026-12-16 | v0.1.0-dev | 首版；记录模块边界、音频主时钟、判定、渲染与导入 | lead |
 | 2026-12-17 | v0.1.0-dev.2 | 新增 `src/phigros` 选歌流程、默认页/返回流、斜切渲染原语、成绩与预览、社区演示曲与 `probeMp3`；测试增 `phigros_select_smoke` | lead |
 | 2026-12-18 | v0.1.0dev3 | 合并选歌页架构说明；资源包改为随仓库/发行包分发；同步修复批次（Hold 判定/暂停、贴图缓存、音频状态、资源包/曲库安全） | lead |
+| 2026-12-19 | v0.2.0dev1 | 新增 `src/community`（搜谱/本地 RKS+TapTap/局域网房间）与同机双打线程模型；Manager/连接/好友页面；低配门槛；`ctest` 扩至 10 组（room/profile/search） | lead |
 
 ## 相关文档
 

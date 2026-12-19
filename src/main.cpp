@@ -157,8 +157,8 @@ bool parseCli(const std::vector<std::string>& args, rb::app::CliOptions& out, st
             out.page = lowerAscii(value);
             if (out.page == "phigros") out.page = "select";  // legacy alias
             if (out.page != "select" && out.page != "library" && out.page != "settings" && out.page != "about" &&
-                out.page != "game") {
-                error = "--page 只支持 select（别名 phigros）| library | settings | about | game";
+                out.page != "manager" && out.page != "connect" && out.page != "friends" && out.page != "game") {
+                error = "--page 只支持 select（别名 phigros）| library | manager | connect | friends | settings | about | game";
                 return false;
             }
         } else if (key == "--chart") {
@@ -190,6 +190,8 @@ bool parseCli(const std::vector<std::string>& args, rb::app::CliOptions& out, st
             }
         } else if (key == "--demo-records") {
             out.demoRecords = true;
+        } else if (key == "--local-duo-test") {
+            out.localDuoTest = true;
         } else if (key == "--select-flow-test") {
             out.selectFlowTest = true;
         } else if (key == "--at") {
@@ -298,7 +300,7 @@ std::string usageText() {
         "\n"
         "截图（无头渲染固定画面后退出 0；失败退出非 0 并写日志）：\n"
         "  --screenshot <png>         输出 PNG 路径\n"
-        "  --page <select|library|settings|about|game>   目标页面（默认 select；phigros 为 select 的别名）\n"
+        "  --page <select|library|manager|connect|friends|settings|about|game>   目标页面（默认 select；phigros 为 select 的别名）\n"
         "  --theme <dark|light>       覆盖主题（不写入设置；选歌页固定黑白风格）\n"
         "  --chart <子串>             游玩截图所用谱面（匹配标题或 id；默认第一首）\n"
         "  --at <秒>                  游玩截图对应的歌曲时间（默认 17.1）\n"

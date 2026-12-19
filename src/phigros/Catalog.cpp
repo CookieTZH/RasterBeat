@@ -96,6 +96,30 @@ bool splitInfoLine(const std::string& line, std::string& key, std::string& value
     return !key.empty();
 }
 
+// Difficulty token in a level label: "IN  Lv.12" -> IN, "AT Lv.15" -> AT.
+// Only the exact EZ / HD / IN / AT tokens are accepted (not words like
+// "easy" / "hard", which could appear in a title).
+std::optional<Difficulty> difficultyTokenFromLevel(std::string_view value) {
+    std::string token;
+    for (std::size_t i = 0; i <= value.size(); ++i) {
+        const unsigned char ch = i < value.size() ? static_cast<unsigned char>(value[i]) : 0;
+        if (std::isalpha(ch)) {
+            token.push_back(static_cast<char>(std::tolower(ch)));
+            continue;
+        }
+        if (!token.empty()) {
+            Difficulty parsed{};
+            if ((token == "ez" || token == "hd" || token == "in" || token == "at") &&
+                difficultyFromString(token, parsed)) {
+                return parsed;
+            }
+            token.clear();
+        }
+        if (i < value.size() && std::isdigit(ch)) break; // numeric part starts: no label before it
+    }
+    return std::nullopt;
+}
+
 void parseInfoTextInto(const std::string& text, InfoExtras& extras) {
     std::istringstream stream(text);
     std::string rawLine;
@@ -139,11 +163,20 @@ void parseInfoTextInto(const std::string& text, InfoExtras& extras) {
                    key == "designer") {
             if (extras.charter.empty()) extras.charter = value;
         } else if (key == "level" || key == "difficulty" || key == "difficultyvalue") {
-            // "IN  Lv.12" / "IN Lv.15.4" / "12": first numeric token is the base
-            // difficulty used by the derived EZ/HD/IN/AT fallbacks.
-            if (!extras.level.has_value()) {
-                double parsed = 0.0;
-                if (parseNumber(value, parsed)) extras.level = std::max(0.0, parsed);
+            // "IN  Lv.12" / "IN Lv.15.4" names the real chart difficulty; the
+            // first numeric token is the level / constant. A bare number on a
+            // `difficulty:` key is the raw chart constant (Phira info.yml).
+            const auto label = difficultyTokenFromLevel(value);
+            if (!extras.levelDifficulty.has_value() && label.has_value()) {
+                extras.levelDifficulty = label;
+            }
+            double parsed = 0.0;
+            if (parseNumber(value, parsed)) {
+                const double nonNegative = std::max(0.0, parsed);
+                if (key == "difficulty" && !label.has_value() && !extras.chartDifficulty.has_value()) {
+                    extras.chartDifficulty = nonNegative;
+                }
+                if (!extras.level.has_value()) extras.level = nonNegative;
             }
         } else if (key == "name" || key == "title" || key == "songname" || key == "songtitle") {
             if (extras.title.empty()) extras.title = value;
@@ -242,6 +275,18 @@ std::string toLowerAscii(std::string_view text) {
     return out;
 }
 
+bool SongItem::hasDifficulty(Difficulty difficulty) const noexcept {
+    const int index = difficultyIndex(difficulty);
+    return index >= 0 && index < kDifficultyCount && available[static_cast<std::size_t>(index)];
+}
+
+Difficulty SongItem::defaultDifficulty() const noexcept {
+    for (int d = 0; d < kDifficultyCount; ++d) {
+        if (available[static_cast<std::size_t>(d)]) return difficultyFromIndex(d);
+    }
+    return Difficulty::IN;
+}
+
 int SongItem::displayRanking(Difficulty difficulty) const noexcept {
     const int index = difficultyIndex(difficulty);
     if (index < 0 || index >= kDifficultyCount) return 0;
@@ -257,11 +302,36 @@ InfoExtras readInfoExtras(const std::filesystem::path& directory) {
     if (!std::filesystem::is_directory(directory, ec)) return extras;
 
     std::string text;
-    // info.txt is the documented primary descriptor; info.yml / info.yaml are
-    // accepted as fallbacks (community packages use them). Later files only fill
-    // keys that are still missing.
-    for (const char* name : {"info.txt", "info.yml", "info.yaml"}) {
-        if (readTextFile(directory / name, text)) parseInfoTextInto(text, extras);
+    // info.txt is the generated project descriptor; info.yml / info.yaml are the
+    // raw community (Phira) source. The raw file's `level:` label and
+    // `difficulty:` constant are authoritative for the real chart difficulty and
+    // override the generated info.txt values; everything else only fills keys
+    // that are still missing.
+    if (readTextFile(directory / "info.txt", text)) parseInfoTextInto(text, extras);
+
+    InfoExtras raw;
+    bool ymlRead = false;
+    for (const char* name : {"info.yml", "info.yaml"}) {
+        if (readTextFile(directory / name, text)) {
+            parseInfoTextInto(text, raw);
+            ymlRead = true;
+        }
+    }
+    if (ymlRead) {
+        if (raw.levelDifficulty.has_value()) extras.levelDifficulty = raw.levelDifficulty;
+        if (raw.chartDifficulty.has_value()) extras.chartDifficulty = raw.chartDifficulty;
+        if (raw.levelDifficulty.has_value() || raw.chartDifficulty.has_value()) extras.rawYml = true;
+        // Raw chart constant overrides the generated XXRanking for that
+        // difficulty (e.g. info.txt INRanking 12 vs info.yml difficulty 12.8).
+        if (raw.chartDifficulty.has_value() && raw.levelDifficulty.has_value()) {
+            extras.ranking[static_cast<int>(*raw.levelDifficulty)] = *raw.chartDifficulty;
+        }
+        if (!extras.sliceAudioStart.has_value()) extras.sliceAudioStart = raw.sliceAudioStart;
+        if (extras.illustrator.empty()) extras.illustrator = raw.illustrator;
+        if (extras.artist.empty()) extras.artist = raw.artist;
+        if (extras.charter.empty()) extras.charter = raw.charter;
+        if (extras.title.empty()) extras.title = raw.title;
+        if (!extras.level.has_value() && !raw.levelDifficulty.has_value()) extras.level = raw.level;
     }
     return extras;
 }
@@ -326,25 +396,44 @@ void Catalog::setEntries(const std::vector<LibraryEntry>& entries) {
         item.libraryEntryId = entry.id;
         item.libraryIndex = static_cast<int>(i);
 
-        // Difficulty constants: extended info keys first, derived fallback second.
-        // Base for the fallback: meta.difficulty (chart META / info Level), then
-        // the raw "Level" number from info.txt, then 1.
-        double base = entry.meta.hasDifficulty ? entry.meta.difficulty : extras.level.value_or(1.0);
-        if (!std::isfinite(base) || base <= 0.0) base = 1.0;
-        const double fallback[kDifficultyCount] = {
-            std::max(1.0, base - 4.0),
-            std::max(2.0, base - 2.0),
-            base,
-            base + 1.0,
-        };
-        for (int d = 0; d < kDifficultyCount; ++d) {
-            const auto& explicitValue = extras.ranking[d];
-            if (explicitValue.has_value() && std::isfinite(*explicitValue) && *explicitValue >= 0.0) {
-                item.ranking[static_cast<std::size_t>(d)] = *explicitValue;
-            } else {
-                item.ranking[static_cast<std::size_t>(d)] = fallback[d];
-            }
+        // ---- real chart difficulty + its raw constant -----------------------
+        // A package ships exactly one chart, so exactly one difficulty is real.
+        // Source priority for the difficulty label:
+        //   1. info.yml/yaml `level:` (merged into extras.levelDifficulty; raw
+        //      wins) or the info.txt `Level:` label,
+        //   2. the chart META `level:` label,
+        //   3. fallback IN for a bare package.
+        // Constant priority: raw info.yml `difficulty:` -> info.txt XXRanking ->
+        // info.txt Level number -> META difficulty -> 1.
+        Difficulty actual = Difficulty::IN;
+        if (extras.levelDifficulty.has_value()) {
+            actual = *extras.levelDifficulty;
+        } else if (const auto metaLabel = difficultyTokenFromLevel(entry.meta.level)) {
+            actual = *metaLabel;
         }
+        const std::size_t actualIndex = static_cast<std::size_t>(difficultyIndex(actual));
+
+        double actualRanking = 0.0;
+        bool haveRanking = false;
+        auto takeRanking = [&](const std::optional<double>& value) {
+            if (haveRanking || !value.has_value() || !std::isfinite(*value) || *value <= 0.0) return;
+            actualRanking = *value;
+            haveRanking = true;
+        };
+        takeRanking(extras.chartDifficulty);
+        takeRanking(extras.ranking[actualIndex]);
+        takeRanking(extras.level);
+        if (!haveRanking && entry.meta.hasDifficulty && std::isfinite(entry.meta.difficulty) &&
+            entry.meta.difficulty > 0.0) {
+            actualRanking = entry.meta.difficulty;
+            haveRanking = true;
+        }
+        if (!haveRanking) actualRanking = 1.0;
+
+        item.available = {false, false, false, false};
+        item.available[actualIndex] = true;
+        item.ranking = {0.0, 0.0, 0.0, 0.0};
+        item.ranking[actualIndex] = actualRanking;
         item.sliceAudioStart = extras.sliceAudioStart.has_value() ? *extras.sliceAudioStart : 0.0;
         if (!std::isfinite(item.sliceAudioStart) || item.sliceAudioStart < 0.0) item.sliceAudioStart = 0.0;
 
@@ -409,11 +498,20 @@ std::vector<int> Catalog::order(SortMode mode, Difficulty currentDifficulty) con
     if (mode == SortMode::Default) return indices;
 
 
-    const int difficulty = difficultyIndex(currentDifficulty);
     if (mode == SortMode::Difficulty) {
+        // Each song ships one real difficulty; when the selected difficulty is not
+        // that song's, sort by the song's own real constant instead of an
+        // unavailable (zero) slot.
+        auto constantFor = [&](int index) {
+            const SongItem& song = songs_[static_cast<std::size_t>(index)];
+            if (song.hasDifficulty(currentDifficulty)) {
+                return song.ranking[static_cast<std::size_t>(difficultyIndex(currentDifficulty))];
+            }
+            return song.ranking[static_cast<std::size_t>(difficultyIndex(song.defaultDifficulty()))];
+        };
         std::stable_sort(indices.begin(), indices.end(), [&](int a, int b) {
-            const double ra = songs_[static_cast<std::size_t>(a)].ranking[static_cast<std::size_t>(difficulty)];
-            const double rb = songs_[static_cast<std::size_t>(b)].ranking[static_cast<std::size_t>(difficulty)];
+            const double ra = constantFor(a);
+            const double rb = constantFor(b);
             if (ra != rb) return ra > rb;
             return a < b;
         });

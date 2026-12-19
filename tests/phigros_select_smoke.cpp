@@ -226,13 +226,36 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         check(!first.audioPath.empty() && fs::exists(first.audioPath), "first song audio file exists",
             first.audioPath.filename().string());
         check(first.playable && fs::exists(first.chartPath), "first song playable mapping (chart file)");
-        // Community packages (info keys EZRanking..) must be picked up when present.
+        // Community packages carry four ranking keys, but the package ships one
+        // chart: only the chart's real difficulty is available.
         if (first.id.find("community-") != std::string::npos) {
-            check(first.ranking[0] >= 1.0 && first.ranking[2] >= 1.0, "community ranking keys parsed",
-                "EZ=" + num(first.ranking[0]) + " IN=" + num(first.ranking[2]));
-            check(first.displayRanking(Difficulty::EZ) == static_cast<int>(std::floor(first.ranking[0] + 1e-6)),
-                "displayRanking floors the raw constant");
+            const bool onlyIn = first.hasDifficulty(Difficulty::IN) && !first.hasDifficulty(Difficulty::EZ) &&
+                                !first.hasDifficulty(Difficulty::HD) && !first.hasDifficulty(Difficulty::AT);
+            check(onlyIn, "community package: only the real difficulty is available (人是猫 = IN)",
+                "EZ=" + std::string(first.hasDifficulty(Difficulty::EZ) ? "1" : "0") +
+                    " HD=" + std::string(first.hasDifficulty(Difficulty::HD) ? "1" : "0") +
+                    " IN=" + std::string(first.hasDifficulty(Difficulty::IN) ? "1" : "0") +
+                    " AT=" + std::string(first.hasDifficulty(Difficulty::AT) ? "1" : "0"));
+            check(first.defaultDifficulty() == Difficulty::IN, "community package default difficulty = IN");
+            check(near(first.ranking[2], 12.8, 1e-3) && first.ranking[0] == 0.0 && first.ranking[1] == 0.0 &&
+                      first.ranking[3] == 0.0,
+                "community IN constant = raw info.yml difficulty 12.8 (other slots 0)",
+                "EZ=" + num(first.ranking[0]) + " HD=" + num(first.ranking[1]) + " IN=" + num(first.ranking[2]) +
+                    " AT=" + num(first.ranking[3]));
+            check(first.displayRanking(Difficulty::IN) == static_cast<int>(std::floor(first.ranking[2] + 1e-6)),
+                "displayRanking floors the raw constant", num(first.displayRanking(Difficulty::IN), 0));
         }
+        // Every song in the real catalog has exactly one real difficulty, and the
+        // default difficulty is that one.
+        bool oneReal = true;
+        for (const SongItem& s : songs) {
+            int count = 0;
+            for (int d = 0; d < kDifficultyCount; ++d) {
+                if (s.hasDifficulty(difficultyFromIndex(d))) ++count;
+            }
+            if (count != 1 || !s.hasDifficulty(s.defaultDifficulty())) oneReal = false;
+        }
+        check(oneReal, "real catalog: each song exposes exactly one real difficulty == defaultDifficulty");
     }
 
     // ---- explicit / fallback info parsing ----------------------------------
@@ -260,9 +283,12 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
                       s.charter == "Some Charter",
                 "title/artist/illustrator/charter from info.txt",
                 s.title + " | " + s.artist + " | " + s.illustrator + " | " + s.charter);
-            check(near(s.ranking[0], 8.0) && near(s.ranking[1], 10.0) && near(s.ranking[2], 12.0) &&
-                      near(s.ranking[3], 13.0),
-                "derived rankings from Level \"IN  Lv.12\": EZ=8 HD=10 IN=12 AT=13",
+            check(s.hasDifficulty(Difficulty::IN) && !s.hasDifficulty(Difficulty::EZ) &&
+                      !s.hasDifficulty(Difficulty::HD) && !s.hasDifficulty(Difficulty::AT) &&
+                      s.defaultDifficulty() == Difficulty::IN,
+                "Level \"IN  Lv.12\" selects IN as the only real difficulty");
+            check(near(s.ranking[2], 12.0) && s.ranking[0] == 0.0 && s.ranking[1] == 0.0 && s.ranking[3] == 0.0,
+                "Level \"IN  Lv.12\" derives the IN constant 12 (other slots 0)",
                 num(s.ranking[0]) + "/" + num(s.ranking[1]) + "/" + num(s.ranking[2]) + "/" + num(s.ranking[3]));
             check(s.sliceAudioStart == 0.0, "missing SliceAudioStart defaults to 0");
             check(!s.playable, "entry without a readable chart is not playable");
@@ -291,19 +317,70 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         check(c2.size() == 1, "synthetic explicit-key entry gives one SongItem");
         if (c2.size() == 1) {
             const SongItem& s = c2.songs()[0];
-            check(near(s.ranking[0], 7.7) && near(s.ranking[1], 9.2) && near(s.ranking[2], 12.9) &&
-                      near(s.ranking[3], 14.1),
-                "explicit EZRanking/HDRanking/INRanking/ATRanking (mixed : / =, case, underscores, CRLF)",
+            // Explicit INRanking 12.9 wins over the Level-derived 10; the other
+            // ranking keys belong to difficulties this package does not ship.
+            check(near(s.ranking[2], 12.9) && s.ranking[0] == 0.0 && s.ranking[1] == 0.0 && s.ranking[3] == 0.0,
+                "explicit INRanking (mixed : / =, case, underscores, CRLF) drives the IN slot; other slots 0",
                 num(s.ranking[0]) + "/" + num(s.ranking[1]) + "/" + num(s.ranking[2]) + "/" + num(s.ranking[3]));
-            check(s.displayRanking(Difficulty::EZ) == 7 && s.displayRanking(Difficulty::HD) == 9 &&
-                      s.displayRanking(Difficulty::IN) == 12 && s.displayRanking(Difficulty::AT) == 14,
-                "displayRanking floors 7.7/9.2/12.9/14.1 -> 7/9/12/14");
+            check(s.hasDifficulty(Difficulty::IN) && s.defaultDifficulty() == Difficulty::IN,
+                "explicit package: only IN is real (Level label), explicit EZ/HD/AT keys do not invent charts");
+            check(s.displayRanking(Difficulty::IN) == 12, "displayRanking floors 12.9 -> 12");
             check(near(s.sliceAudioStart, 6.5), "SliceAudioStart=6.5 parsed", num(s.sliceAudioStart));
             check(s.artist == "RasterBeat Synth Lab" && s.illustrator == "RasterBeat Visual Lab",
                 "Artist= / Illustrator= parsed", s.artist + " | " + s.illustrator);
         }
 
-        // A community chart with no ranking keys and no Level falls back to 1/2/1/2.
+        // Raw community info.yml overrides the generated info.txt for the real
+        // difficulty label and its constant.
+        const fs::path rawDir = testRoot / "raw-yml-pkg";
+        writeAll(rawDir / "info.txt",
+            "Name: Raw Yml Song\n"
+            "Level: IN Lv.12\n"
+            "INRanking: 12\n");
+        writeAll(rawDir / "info.yml",
+            "name: \"Raw Yml Song\"\n"
+            "level: \"AT Lv.15\"\n"
+            "difficulty: 15.6\n");
+        rb::LibraryEntry eYml;
+        eYml.id = "user:raw-yml-pkg";
+        eYml.directory = rawDir;
+        eYml.meta = rb::parseInfoText(readAll(rawDir / "info.txt"));
+        eYml.valid = false;
+        Catalog cYml;
+        cYml.setEntries({eYml});
+        if (cYml.size() == 1) {
+            const SongItem& s = cYml.songs()[0];
+            check(s.hasDifficulty(Difficulty::AT) && !s.hasDifficulty(Difficulty::IN) &&
+                      !s.hasDifficulty(Difficulty::EZ) && !s.hasDifficulty(Difficulty::HD) &&
+                      s.defaultDifficulty() == Difficulty::AT,
+                "info.yml level \"AT Lv.15\" overrides info.txt Level IN");
+            check(near(s.ranking[3], 15.6) && s.ranking[2] == 0.0,
+                "info.yml difficulty 15.6 overrides info.txt INRanking 12 -> AT slot 15.6",
+                "IN=" + num(s.ranking[2]) + " AT=" + num(s.ranking[3]));
+        }
+
+        // Raw yml alone (no info.txt) supplies label + constant.
+        const fs::path ymlOnlyDir = testRoot / "yml-only-pkg";
+        fs::remove_all(ymlOnlyDir);
+        writeAll(ymlOnlyDir / "info.yml",
+            "name: \"Yml Only\"\n"
+            "level: \"HD Lv.9\"\n"
+            "difficulty: 9.8\n");
+        rb::LibraryEntry eYmlOnly;
+        eYmlOnly.id = "user:yml-only-pkg";
+        eYmlOnly.directory = ymlOnlyDir;
+        eYmlOnly.meta = rb::parseInfoText("");
+        eYmlOnly.valid = false;
+        Catalog cYmlOnly;
+        cYmlOnly.setEntries({eYmlOnly});
+        if (cYmlOnly.size() == 1) {
+            const SongItem& s = cYmlOnly.songs()[0];
+            check(s.hasDifficulty(Difficulty::HD) && s.defaultDifficulty() == Difficulty::HD &&
+                      near(s.ranking[1], 9.8) && s.ranking[0] == 0.0 && s.ranking[2] == 0.0 && s.ranking[3] == 0.0,
+                "info.yml only: HD is the real difficulty with constant 9.8", num(s.ranking[1]));
+        }
+
+        // A community chart with no ranking keys and no Level falls back to IN with constant 1.
         const fs::path bareDir = testRoot / "bare-pkg";
         writeAll(bareDir / "info.txt", "Name: Bare Song\n");
         rb::LibraryEntry e3;
@@ -314,9 +391,9 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         c3.setEntries({e3});
         if (c3.size() == 1) {
             const SongItem& s = c3.songs()[0];
-            check(near(s.ranking[0], 1.0) && near(s.ranking[1], 2.0) && near(s.ranking[2], 1.0) &&
-                      near(s.ranking[3], 2.0),
-                "no Level / no rankings -> base 1: EZ=1 HD=2 IN=1 AT=2");
+            check(s.hasDifficulty(Difficulty::IN) && s.defaultDifficulty() == Difficulty::IN &&
+                      near(s.ranking[2], 1.0) && s.ranking[0] == 0.0 && s.ranking[1] == 0.0 && s.ranking[3] == 0.0,
+                "no Level / no rankings -> IN fallback with constant 1");
             check(s.illustrator.empty() && s.artist.empty() && s.charter.empty(),
                 "missing credits stay empty (no invented text)");
         }
@@ -333,6 +410,12 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         }
         check(nameOk, "Name sort: titles ascending");
 
+        // Difficulty sort: a song without the current difficulty sorts by its own
+        // real constant (the chart it actually has), stable on ties.
+        auto sortConstant = [&](const SongItem& s, Difficulty diff) -> double {
+            const Difficulty effective = s.hasDifficulty(diff) ? diff : s.defaultDifficulty();
+            return s.ranking[static_cast<std::size_t>(difficultyIndex(effective))];
+        };
         bool diffOk = true;
         for (int d = 0; d < kDifficultyCount; ++d) {
             const Difficulty diff = difficultyFromIndex(d);
@@ -342,13 +425,27 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
                 continue;
             }
             for (std::size_t i = 1; i < ord.size(); ++i) {
-                const double prev = songs[static_cast<std::size_t>(ord[i - 1])].ranking[static_cast<std::size_t>(d)];
-                const double cur = songs[static_cast<std::size_t>(ord[i])].ranking[static_cast<std::size_t>(d)];
+                const double prev = sortConstant(songs[static_cast<std::size_t>(ord[i - 1])], diff);
+                const double cur = sortConstant(songs[static_cast<std::size_t>(ord[i])], diff);
                 if (prev < cur - 1e-9) diffOk = false;
                 if (near(prev, cur, 1e-12) && ord[i - 1] > ord[i]) diffOk = false; // stable on ties
             }
         }
-        check(diffOk, "Difficulty sort: descending raw ranking for EZ/HD/IN/AT, stable on ties");
+        check(diffOk, "Difficulty sort: descending real constant (own difficulty fallback), stable on ties");
+        // The real chart set has one song per constant bucket at the top; verify
+        // the concrete 16 -> 9 order for the first entries of the Difficulty view.
+        {
+            const auto ord = catalog.order(SortMode::Difficulty, Difficulty::IN);
+            std::vector<double> values;
+            for (const int index : ord) values.push_back(sortConstant(songs[static_cast<std::size_t>(index)], Difficulty::IN));
+            bool desc = true;
+            for (std::size_t i = 1; i < values.size(); ++i) {
+                if (values[i - 1] < values[i] - 1e-9) desc = false;
+            }
+            check(desc && !values.empty() && values.front() > values.back(),
+                "Difficulty sort is strictly descending and not flat",
+                "top=" + num(values.empty() ? 0.0 : values.front()) + " bottom=" + num(values.empty() ? 0.0 : values.back()));
+        }
 
         const auto defOrder = catalog.order(SortMode::Default, Difficulty::AT);
         bool defOk = defOrder.size() == songs.size();
@@ -476,38 +573,40 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         const DifficultyRecord rin = r.get(renId, Difficulty::IN);
         check(rin.played && rin.score == 987654 && near(rin.accuracy, 98.76),
             "seed: 人是猫 IN = 987654 / 98.76% (even when the song is absent, keyed by fallback id)");
-        const DifficultyRecord rez = r.get(renId, Difficulty::EZ);
         if (renIdx >= 0) {
-            check(rez.played && rez.score == 965432 && near(rez.accuracy, 96.54), "seed: 人是猫 EZ = 965432 / 96.54%");
-            check(!r.get(renId, Difficulty::HD).played && !r.get(renId, Difficulty::AT).played,
-                "seed: 人是猫 HD/AT stay unplayed (NEW)");
+            // Every seed lands on the song's real difficulty; the other slots
+            // stay unplayed even though the demo overlay is difficulty-keyed.
+            check(!r.get(renId, Difficulty::EZ).played && !r.get(renId, Difficulty::HD).played &&
+                      !r.get(renId, Difficulty::AT).played,
+                "seed: 人是猫 EZ/HD/AT stay unplayed (NEW)");
         } else {
             skip("seed: 人是猫 EZ/HD/AT specifics", "人是猫 not in this asset set");
         }
         if (neonIdx >= 0) {
-            const DifficultyRecord nh = r.get("neon-raster", Difficulty::HD);
+            const DifficultyRecord nh = r.get("neon-raster", Difficulty::IN);
             check(nh.played && nh.score == 1000000 && near(nh.accuracy, 100.0),
-                "seed: Neon Raster HD = 1000000 / 100.00%");
-            check(!r.get("neon-raster", Difficulty::EZ).played, "seed: Neon Raster EZ stays unplayed");
+                "seed: Neon Raster IN = 1000000 / 100.00% (real chart difficulty)");
+            check(!r.get("neon-raster", Difficulty::EZ).played && !r.get("neon-raster", Difficulty::HD).played &&
+                      !r.get("neon-raster", Difficulty::AT).played,
+                "seed: Neon Raster EZ/HD/AT stay unplayed");
         }
         if (signalIdx >= 0) {
-            const DifficultyRecord sa = r.get("signal-horizon", Difficulty::AT);
+            const DifficultyRecord sa = r.get("signal-horizon", Difficulty::IN);
             check(sa.played && sa.score == 994321 && near(sa.accuracy, 99.43),
-                "seed: Signal Horizon AT = 994321 / 99.43%");
+                "seed: Signal Horizon IN = 994321 / 99.43% (real chart difficulty)");
+            check(!r.get("signal-horizon", Difficulty::AT).played, "seed: Signal Horizon AT stays unplayed");
         }
         int glassIdx = -1;
         for (int i = 0; i < catalog.size(); ++i) {
             if (songs[static_cast<std::size_t>(i)].id == "glass-current") glassIdx = i;
         }
         if (glassIdx >= 0) {
-            const DifficultyRecord gez = r.get("glass-current", Difficulty::EZ);
             const DifficultyRecord gin = r.get("glass-current", Difficulty::IN);
-            check(gez.played && gez.score == 987654 && near(gez.accuracy, 98.76),
-                "seed: Glass Current EZ = 987654 / 98.76% (public clone / app-12)");
             check(gin.played && gin.score == 987654 && near(gin.accuracy, 98.76),
                 "seed: Glass Current IN = 987654 / 98.76% (public clone / app-11)");
-            check(!r.get("glass-current", Difficulty::HD).played && !r.get("glass-current", Difficulty::AT).played,
-                "seed: Glass Current HD/AT stay unplayed (NEW)");
+            check(!r.get("glass-current", Difficulty::EZ).played && !r.get("glass-current", Difficulty::HD).played &&
+                      !r.get("glass-current", Difficulty::AT).played,
+                "seed: Glass Current EZ/HD/AT stay unplayed (NEW)");
         }
         // A real result replaces the demo overlay entry but keeps other overlays.
         r.recordResult(renId, Difficulty::IN, 500000, 50.0);
@@ -515,12 +614,12 @@ void runDataChecks(const std::vector<rb::LibraryEntry>& entries, const fs::path&
         const DifficultyRecord realIn = r.get(renId, Difficulty::IN);
         check(realIn.score == 500000 && near(realIn.accuracy, 50.0),
             "real result overrides demo overlay for that song+difficulty");
-        if (renIdx >= 0) {
-            const DifficultyRecord stillDemo = r.get(renId, Difficulty::EZ);
-            check(stillDemo.score == 965432, "other demo overlay entries survive a real result");
+        if (neonIdx >= 0) {
+            const DifficultyRecord stillDemo = r.get("neon-raster", Difficulty::IN);
+            check(stillDemo.score == 1000000, "other demo overlay entries survive a real result");
         }
         const std::string saved = readAll(pref / "records.json");
-        check(saved.find("500000") != std::string::npos && saved.find("965432") == std::string::npos,
+        check(saved.find("500000") != std::string::npos && saved.find("1000000") == std::string::npos,
             "persisted file contains only real records (never the demo overlay)");
     }
 
@@ -652,50 +751,60 @@ void runScreenshots(Harness& h, rb::phigros::SongSelectScreen& screen, const std
         check(h.shot(screen, outDir, name, &error), "screenshot " + name, error);
     };
 
-    // ---- 01 default (first song, EZ, no records -> NEW) ---------------------
+    // ---- 01 default (first song, real difficulty IN, no records -> NEW) ------
     {
         h.frame(screen);
         h.advance(screen, 0.25);
         h.frame(screen);
         check(screen.sortMode() == SortMode::Default, "default shot: sort = Default");
-        check(screen.difficulty() == Difficulty::EZ, "default shot: difficulty = EZ");
         check(screen.selectedViewIndex() == 0, "default shot: first view row selected");
         const SongItem* song = screen.selectedSong();
         check(song != nullptr, "default shot: a song is selected");
         if (song) {
             check(song->libraryIndex == 0, "default shot: selected song == LibraryEntry[0]", song->title + " (" + song->id + ")");
-            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::EZ);
-            check(!rec.played, "default shot: first song EZ unplayed -> 0000000 / 00.00% / NEW");
+            check(screen.difficulty() == song->defaultDifficulty() && song->hasDifficulty(screen.difficulty()),
+                "default shot: difficulty = the song's real difficulty",
+                std::string(difficultyLabel(screen.difficulty())));
+            const DifficultyRecord rec = screen.records().get(song->id, song->defaultDifficulty());
+            check(!rec.played, "default shot: first song real difficulty unplayed -> 0000000 / 00.00% / NEW");
             check(Records::formatScore(0) == "0000000" && Records::formatAccuracy(0) == "00.00%",
                 "default shot: zero formats 0000000 / 00.00%");
         }
         save("01-default-1440x780.png");
     }
 
-    // ---- 02 / 03: difficulty IN and AT (no demo records -> NEW) -------------
+    // ---- 02 / 03: IN shot on 人是猫, HD shot on the HD-only Chronologika -----
     {
+        // 02: 人是猫 IN (only IN is real; requesting EZ/HD/AT keeps IN).
         screen.setDifficulty(2);
         h.advance(screen, 0.35);
         h.frame(screen);
         check(screen.difficulty() == Difficulty::IN, "IN shot: difficulty = IN");
         const SongItem* song = screen.selectedSong();
         if (song) {
+            check(song->id == "community-01-renshimao", "IN shot: 人是猫 selected", song->title);
             check(song->displayRanking(Difficulty::IN) == static_cast<int>(std::floor(song->ranking[2] + 1e-6)),
                 "IN shot: list/row/block number = floor(INRanking)", num(song->displayRanking(Difficulty::IN), 0));
             check(!screen.records().get(song->id, Difficulty::IN).played, "IN shot: IN unplayed -> NEW");
         }
         save("02-difficulty-in-1440x780.png");
 
-        screen.setDifficulty(Difficulty::AT);
-        h.advance(screen, 0.35);
-        h.frame(screen);
-        check(screen.difficulty() == Difficulty::AT, "AT shot: difficulty = AT");
-        save("03-difficulty-at-1440x780.png");
-        screen.setDifficulty(Difficulty::EZ);
+        // 03: the only HD song in the real set (Chronologika HD, HD 9).
+        if (screen.selectSongByQuery("Chronologika HD") || screen.selectSongByQuery("community-08-chronologika-hd")) {
+            h.advance(screen, 0.35);
+            h.frame(screen);
+            check(screen.difficulty() == Difficulty::HD, "HD shot: difficulty = HD",
+                std::string(difficultyLabel(screen.difficulty())));
+            save("03-difficulty-hd-1440x780.png");
+        } else {
+            skip("03 difficulty HD shot", "Chronologika HD package not in this asset set");
+        }
+        // Back to the first song for the remaining shots.
+        screen.selectIndex(0);
         h.advance(screen, 0.2);
     }
 
-    // ---- 04: played record (人是猫 IN 987654/98.76% or Neon Raster HD) ------
+    // ---- 04: played record (人是猫 IN 987654/98.76%) --------------------------
     const bool hasRenshimao = screen.selectSongByQuery("人是猫");
     screen.seedDemoRecords(false);
     if (hasRenshimao) {
@@ -711,61 +820,65 @@ void runScreenshots(Harness& h, rb::phigros::SongSelectScreen& screen, const std
                 "played shot: 人是猫 IN = 987654 / 98.76%", num(rec.score, 0) + " / " + num(rec.accuracy) + "%");
             check(Records::formatScore(rec.score) == "0987654" && Records::formatAccuracy(rec.accuracy) == "98.76%",
                 "played shot: formats 0987654 / 98.76%");
-            check(!screen.records().get(song->id, Difficulty::EZ).played ||
-                      screen.records().get(song->id, Difficulty::EZ).score == 965432,
-                "played shot: 人是猫 EZ demo seed = 965432 (overlay only, never on disk)");
+            check(!screen.records().get(song->id, Difficulty::EZ).played &&
+                      !screen.records().get(song->id, Difficulty::HD).played &&
+                      !screen.records().get(song->id, Difficulty::AT).played,
+                "played shot: 人是猫 EZ/HD/AT stay unplayed (no fake four-difficulty scores)");
         }
         save("04-played-renshimao-in-1440x780.png");
     } else {
         const bool neon = screen.selectSongByQuery("Neon Raster");
-        screen.setDifficulty(Difficulty::HD);
+        screen.setDifficulty(Difficulty::IN);
         h.advance(screen, 1.0);
         h.frame(screen);
         check(neon, "played shot fallback: Neon Raster available");
         const SongItem* song = screen.selectedSong();
         if (song) {
-            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::HD);
+            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::IN);
             check(rec.played && rec.score == 1000000 && near(rec.accuracy, 100.0),
-                "played shot fallback: Neon Raster HD = 1000000 / 100.00%");
+                "played shot fallback: Neon Raster IN = 1000000 / 100.00%");
         }
         save("04-played-fallback-1440x780.png");
     }
 
-    // ---- 05: Neon Raster HD 1000000 / 100.00% -------------------------------
+    // ---- 05: Neon Raster IN 1000000 / 100.00% (real chart difficulty) -------
     if (screen.selectSongByQuery("Neon Raster")) {
-        screen.setDifficulty(Difficulty::HD);
         h.advance(screen, 1.0);
         h.frame(screen);
         const SongItem* song = screen.selectedSong();
-        check(song != nullptr && song->title == "Neon Raster", "HD shot: Neon Raster selected");
+        check(song != nullptr && song->title == "Neon Raster", "played shot: Neon Raster selected");
+        check(screen.difficulty() == Difficulty::IN, "played shot: Neon Raster opens in IN",
+            std::string(difficultyLabel(screen.difficulty())));
         if (song) {
-            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::HD);
+            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::IN);
             check(rec.played && rec.score == 1000000 && near(rec.accuracy, 100.0),
-                "HD shot: Neon Raster HD = 1000000 / 100.00%");
+                "played shot: Neon Raster IN = 1000000 / 100.00%");
             check(Records::formatScore(rec.score) == "1000000" && Records::formatAccuracy(rec.accuracy) == "100.00%",
-                "HD shot: formats 1000000 / 100.00%");
+                "played shot: formats 1000000 / 100.00%");
         }
-        save("05-played-neon-raster-hd-1440x780.png");
+        save("05-played-neon-raster-in-1440x780.png");
     } else {
-        skip("05 Neon Raster HD shot", "neon-raster not in this asset set");
+        skip("05 Neon Raster IN shot", "neon-raster not in this asset set");
     }
 
-    // ---- 06: Signal Horizon AT 994321 / 99.43% ------------------------------
+    // ---- 06: Signal Horizon IN 994321 / 99.43% (real chart difficulty) ------
     if (screen.selectSongByQuery("Signal Horizon")) {
-        screen.setDifficulty(Difficulty::AT);
         h.advance(screen, 1.0);
         h.frame(screen);
         const SongItem* song = screen.selectedSong();
+        check(song != nullptr && song->title == "Signal Horizon", "played shot: Signal Horizon selected");
+        check(screen.difficulty() == Difficulty::IN, "played shot: Signal Horizon opens in IN",
+            std::string(difficultyLabel(screen.difficulty())));
         if (song) {
-            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::AT);
+            const DifficultyRecord rec = screen.records().get(song->id, Difficulty::IN);
             check(rec.played && rec.score == 994321 && near(rec.accuracy, 99.43),
-                "AT shot: Signal Horizon AT = 994321 / 99.43%");
+                "played shot: Signal Horizon IN = 994321 / 99.43%");
             check(Records::formatScore(rec.score) == "0994321" && Records::formatAccuracy(rec.accuracy) == "99.43%",
-                "AT shot: formats 0994321 / 99.43%");
+                "played shot: formats 0994321 / 99.43%");
         }
-        save("06-played-signal-horizon-at-1440x780.png");
+        save("06-played-signal-horizon-in-1440x780.png");
     } else {
-        skip("06 Signal Horizon AT shot", "signal-horizon not in this asset set");
+        skip("06 Signal Horizon IN shot", "signal-horizon not in this asset set");
     }
 
     // ---- 07: player bar collapsed (click the player bar, 0.3s animation) ----
@@ -775,7 +888,7 @@ void runScreenshots(Harness& h, rb::phigros::SongSelectScreen& screen, const std
         } else {
             screen.selectIndex(0);
         }
-        screen.setDifficulty(Difficulty::EZ);
+        screen.setDifficulty(Difficulty::IN);
         h.advance(screen, 0.8);
         h.frame(screen);
         const Hotspots hs = screen.hotspotsFor(h.w, h.h);
@@ -825,7 +938,6 @@ void runScreenshots(Harness& h, rb::phigros::SongSelectScreen& screen, const std
     {
         screen.setSortMode(SortMode::Default);
         screen.selectIndex(0);
-        screen.setDifficulty(Difficulty::EZ);
         h.advance(screen, 0.8);
         h.frame(screen);
         const Hotspots hs = screen.hotspotsFor(h.w, h.h);
@@ -853,7 +965,8 @@ void runScreenshots(Harness& h, rb::phigros::SongSelectScreen& screen, const std
             check(play.songId == song->id, "Play.songId == selected SongItem::id", play.songId);
             check(play.libraryEntryId == song->libraryEntryId, "Play.libraryEntryId", play.libraryEntryId);
             check(play.libraryIndex == song->libraryIndex, "Play.libraryIndex", std::to_string(play.libraryIndex));
-            check(play.difficulty == Difficulty::EZ, "Play.difficulty = EZ");
+            check(play.difficulty == song->defaultDifficulty(),
+                "Play.difficulty = the song's real difficulty", std::string(difficultyLabel(play.difficulty)));
             check(play.playable, "Play.playable = true");
         }
         check(screen.takeAction().kind == Action::Kind::None, "Play action is delivered exactly once");
@@ -897,13 +1010,19 @@ void runInteractionChecks(Harness& h, const std::vector<rb::LibraryEntry>& entri
 
     // ---- default state ------------------------------------------------------
     {
-        check(screen.difficulty() == Difficulty::EZ, "default: difficulty EZ");
+        const SongItem* firstSong = screen.selectedSong();
+        check(firstSong != nullptr, "default: a song is selected");
+        if (firstSong) {
+            check(screen.difficulty() == firstSong->defaultDifficulty() && firstSong->hasDifficulty(screen.difficulty()),
+                "default: selected song opens in its real difficulty",
+                firstSong->title + " / " + std::string(difficultyLabel(screen.difficulty())));
+            check(!screen.records().get(firstSong->id, firstSong->defaultDifficulty()).played,
+                "default: no records -> first song real difficulty unplayed (NEW)");
+        }
         check(screen.sortMode() == SortMode::Default, "default: sort Default");
         check(screen.selectedIndex() == defaultOrder.front(), "default: selected = first song of the catalog");
         check(screen.playerBarExpanded(), "default: player bar expanded");
         check(screen.playerName() == "CookieTZH" && screen.rks() == "NULL", "default: playerName CookieTZH, rks NULL");
-        check(screen.selectedSong() != nullptr && !screen.records().get(screen.selectedSong()->id, Difficulty::EZ).played,
-            "default: no records -> first song EZ unplayed (NEW)");
         check(!screen.introActive(), "skipIntro(): intro is not active");
     }
 
@@ -991,22 +1110,95 @@ void runInteractionChecks(Harness& h, const std::vector<rb::LibraryEntry>& entri
         }
     }
 
-    // ---- difficulty cells and icons stay in sync ----------------------------
+    // ---- real difficulty only: one cell/icon per song, auto-switch on song ---
     {
+        auto indexOfId = [&](const char* id) {
+            for (int i = 0; i < screen.songCount(); ++i) {
+                if (screen.catalog().songs()[static_cast<std::size_t>(i)].id == id) return i;
+            }
+            return -1;
+        };
+
+        // First song (人是猫): only IN is real; EZ/HD/AT have no hotspots.
         hs = screen.hotspotsFor(h.w, h.h);
+        check(screen.selectedSong() != nullptr && screen.selectedSong()->id == "community-01-renshimao" &&
+                  screen.difficulty() == Difficulty::IN,
+            "first song: 人是猫 selected in IN",
+            screen.selectedSong() ? screen.selectedSong()->title + " / " +
+                                        std::string(difficultyLabel(screen.difficulty()))
+                                  : "?");
+        check(hs.difficultyCells[2].w > 0.0f && hs.difficultyIcons[2].w > 0.0f,
+            "real difficulty only: IN cell + IN icon are hotspots");
+        check(hs.difficultyCells[0].w == 0.0f && hs.difficultyCells[1].w == 0.0f && hs.difficultyCells[3].w == 0.0f &&
+                  hs.difficultyIcons[0].w == 0.0f && hs.difficultyIcons[1].w == 0.0f &&
+                  hs.difficultyIcons[3].w == 0.0f,
+            "real difficulty only: EZ/HD/AT have no hotspots (never drawn, never clickable)");
         h.clickRect(screen, hs.difficultyCells[2]);
-        check(screen.difficulty() == Difficulty::IN, "click difficulty cell IN -> difficulty IN");
+        check(screen.difficulty() == Difficulty::IN, "click IN cell -> stays IN");
         hs = screen.hotspotsFor(h.w, h.h);
-        h.clickRect(screen, hs.difficultyIcons[3]);
-        check(screen.difficulty() == Difficulty::AT, "click difficulty icon AT -> difficulty AT");
+        h.clickRect(screen, hs.difficultyIcons[2]);
+        check(screen.difficulty() == Difficulty::IN, "click IN icon -> stays IN");
+        // Clicking the bar area where the removed HD/IN/AT cells used to sit
+        // must not change anything either.
+        {
+            const rb::Rect emptyCell{hs.difficultyCells[2].x + hs.difficultyCells[2].w + 20.0f,
+                hs.difficultyCells[2].y, 80.0f, hs.difficultyCells[2].h};
+            h.clickRect(screen, emptyCell);
+            check(screen.difficulty() == Difficulty::IN && screen.selectedIndex() == defaultOrder.front(),
+                "click empty difficulty-bar area -> no change");
+        }
+
+        // Switch songs: difficulty follows each song's real chart.
+        const int neon = indexOfId("neon-raster");
+        if (neon >= 0) {
+            screen.selectIndex(neon);
+            hs = screen.hotspotsFor(h.w, h.h);
+            check(screen.selectedSong() != nullptr && screen.selectedSong()->id == "neon-raster",
+                "select Neon Raster -> selected");
+            check(screen.difficulty() == Difficulty::IN,
+                "select Neon Raster -> auto-switch to its real difficulty IN",
+                std::string(difficultyLabel(screen.difficulty())));
+            check(hs.difficultyCells[2].w > 0.0f && hs.difficultyCells[0].w == 0.0f &&
+                      hs.difficultyCells[1].w == 0.0f && hs.difficultyCells[3].w == 0.0f,
+                "Neon Raster: only IN cell is a hotspot");
+        }
+        const int chronoHd = indexOfId("community-08-chronologika-hd");
+        if (chronoHd >= 0) {
+            screen.selectIndex(chronoHd);
+            hs = screen.hotspotsFor(h.w, h.h);
+            check(screen.difficulty() == Difficulty::HD,
+                "select Chronologika HD -> auto-switch to its real difficulty HD",
+                std::string(difficultyLabel(screen.difficulty())));
+            check(hs.difficultyCells[1].w > 0.0f && hs.difficultyCells[0].w == 0.0f &&
+                      hs.difficultyCells[2].w == 0.0f && hs.difficultyCells[3].w == 0.0f &&
+                      hs.difficultyIcons[1].w > 0.0f && hs.difficultyIcons[2].w == 0.0f,
+                "Chronologika HD: only HD cell + HD icon are hotspots");
+            h.clickRect(screen, hs.difficultyIcons[1]);
+            check(screen.difficulty() == Difficulty::HD, "click HD icon -> stays HD");
+            hs = screen.hotspotsFor(h.w, h.h);
+            h.clickRect(screen, hs.difficultyCells[1]);
+            check(screen.difficulty() == Difficulty::HD, "click HD cell -> stays HD");
+            // Requesting a difficulty the song does not have falls back to its real one.
+            screen.setDifficulty(Difficulty::AT);
+            check(screen.difficulty() == Difficulty::HD,
+                "setDifficulty(unavailable AT) falls back to the song's real HD");
+            screen.setDifficulty(Difficulty::EZ);
+            check(screen.difficulty() == Difficulty::HD,
+                "setDifficulty(unavailable EZ) falls back to the song's real HD");
+        }
+        // Selecting another song never keeps a stale difficulty from the old song.
+        const int signal = indexOfId("signal-horizon");
+        if (signal >= 0) {
+            screen.selectIndex(signal);
+            check(screen.difficulty() == Difficulty::IN,
+                "select Signal Horizon -> auto-switch to its real difficulty IN",
+                std::string(difficultyLabel(screen.difficulty())));
+        }
+        // Back to the first song -> IN again; selection never changes on its own.
+        screen.selectIndex(0);
         hs = screen.hotspotsFor(h.w, h.h);
-        h.clickRect(screen, hs.difficultyCells[1]);
-        check(screen.difficulty() == Difficulty::HD, "click difficulty cell HD -> difficulty HD");
-        hs = screen.hotspotsFor(h.w, h.h);
-        h.clickRect(screen, hs.difficultyIcons[0]);
-        check(screen.difficulty() == Difficulty::EZ, "click difficulty icon EZ -> difficulty EZ");
-        // Switching difficulty does not change the selected song or restart the preview.
-        check(screen.selectedIndex() == defaultOrder.front(), "difficulty changes never change the selected song");
+        check(screen.difficulty() == Difficulty::IN && screen.selectedIndex() == 0,
+            "select first song again -> back to IN");
     }
 
     // ---- player bar collapse / circle avatar expand -------------------------
@@ -1501,9 +1693,11 @@ int main(int argc, char** argv) {
             num(h.w, 0) + "x" + num(h.h, 0));
         {
             const rb::phigros::SongItem* song = shots2->selectedSong();
-            check(song != nullptr && song->libraryIndex == 0 && shots2->difficulty() == rb::phigros::Difficulty::EZ,
-                "1280x800 default: first song selected, EZ");
-            check(song != nullptr && !shots2->records().get(song->id, rb::phigros::Difficulty::EZ).played,
+            check(song != nullptr && song->libraryIndex == 0 && shots2->difficulty() == song->defaultDifficulty() &&
+                      song->hasDifficulty(shots2->difficulty()),
+                "1280x800 default: first song selected in its real difficulty",
+                song ? std::string(rb::phigros::difficultyLabel(shots2->difficulty())) : "no song");
+            check(song != nullptr && !shots2->records().get(song->id, song->defaultDifficulty()).played,
                 "1280x800 default: no records -> NEW");
             std::string e;
             check(h.shot(*shots2, outDir, "12-default-1280x800.png", &e), "screenshot 12-default-1280x800.png", e);
@@ -1517,7 +1711,7 @@ int main(int argc, char** argv) {
                 shots2->setDifficulty(rb::phigros::Difficulty::IN);
             } else {
                 shots2->selectSongByQuery("Neon Raster");
-                shots2->setDifficulty(rb::phigros::Difficulty::HD);
+                shots2->setDifficulty(rb::phigros::Difficulty::IN);
             }
             h.advance(*shots2, 1.0);
             h.frame(*shots2);
@@ -1527,13 +1721,13 @@ int main(int argc, char** argv) {
                 check(rec.played && rec.score == 987654 && near(rec.accuracy, 98.76),
                     "1280x800 played: 人是猫 IN = 987654 / 98.76%");
             } else if (song) {
-                const auto rec = shots2->records().get(song->id, rb::phigros::Difficulty::HD);
+                const auto rec = shots2->records().get(song->id, rb::phigros::Difficulty::IN);
                 check(rec.played && rec.score == 1000000 && near(rec.accuracy, 100.0),
-                    "1280x800 played: Neon Raster HD = 1000000 / 100.00%");
+                    "1280x800 played: Neon Raster IN = 1000000 / 100.00%");
             }
             std::string e;
             check(h.shot(*shots2, outDir, ren ? "13-played-renshimao-in-1280x800.png"
-                                              : "13-played-neon-raster-hd-1280x800.png",
+                                              : "13-played-neon-raster-in-1280x800.png",
                       &e),
                 "screenshot 13-played-1280x800.png", e);
         }
@@ -1547,14 +1741,14 @@ int main(int argc, char** argv) {
         if (near(h.w, 1920.0, 2.0) && near(h.h, 1080.0, 2.0)) {
             shots2->records().clear(); // back to no records
             shots2->selectIndex(0);
-            shots2->setDifficulty(rb::phigros::Difficulty::EZ);
             shots2->setSortMode(rb::phigros::SortMode::Default);
             h.advance(*shots2, 0.8);
             h.frame(*shots2);
             const rb::phigros::SongItem* song = shots2->selectedSong();
-            check(song != nullptr && song->libraryIndex == 0 &&
-                      !shots2->records().get(song->id, rb::phigros::Difficulty::EZ).played,
-                "1920x1080 default: first song selected, EZ, unplayed (NEW)");
+            check(song != nullptr && song->libraryIndex == 0 && shots2->difficulty() == song->defaultDifficulty() &&
+                      !shots2->records().get(song->id, song->defaultDifficulty()).played,
+                "1920x1080 default: first song selected in its real difficulty, unplayed (NEW)",
+                song ? std::string(rb::phigros::difficultyLabel(shots2->difficulty())) : "no song");
             std::string e;
             check(h.shot(*shots2, outDir, "14-default-1920x1080.png", &e), "screenshot 14-default-1920x1080.png", e);
         } else {

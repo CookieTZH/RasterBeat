@@ -84,10 +84,13 @@ $script:AlwaysCopyMode = [bool]$AlwaysCopy
 # ---------------------------------------------------------------------------
 # 常量：发布包应包含 / 不应包含的内容
 # ---------------------------------------------------------------------------
-$RuntimeDlls = @('SDL3.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll')
+$RuntimeDlls = @('SDL3.dll')
+# MinGW 运行时 DLL：GCC 13 静态链接的构建里 exe 与 SDL3.dll 都不依赖它们，只有构建
+# 目录确实带了这三个 DLL 时才随包分发（兼容动态链接的旧构建）。
+$OptionalRuntimeDlls = @('libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll')
 $PresetPacks = @('01-frosted-glass', '02-pixelcrisis', '03-mika', '04-sakura', '05-relics-of-stars')
 $ExpectedTopLevel = @(
-    'rasterbeat.exe', 'SDL3.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll',
+    'rasterbeat.exe', 'SDL3.dll',
     'README.md', 'CHANGELOG.md', 'assets', 'doc', 'resources', 'third_party'
 )
 # 绝不允许出现在发布包里的文件（Mesa 运行时、测试 exe、构建中间产物、日志等）。
@@ -306,6 +309,9 @@ Assert-SafeStageDir -Stage $StageDir -Repo $RepoRoot -Out $OutputDir
 
 if (-not (Test-Path -LiteralPath $BuildDir -PathType Container)) { Fail "构建目录不存在：$BuildDir（请先构建，或用 -BuildDir 指定）" }
 
+$RuntimeDlls = @('SDL3.dll') + @($OptionalRuntimeDlls | Where-Object { Test-Path -LiteralPath (Join-Path $BuildDir $_) -PathType Leaf })
+$ExpectedTopLevel = @('rasterbeat.exe') + $RuntimeDlls + @('README.md', 'CHANGELOG.md', 'assets', 'doc', 'resources', 'third_party')
+
 $exeSrc = Join-Path $BuildDir 'rasterbeat.exe'
 if (-not (Test-Path -LiteralPath $exeSrc -PathType Leaf)) { Fail "缺少构建产物：$exeSrc" }
 foreach ($dll in $RuntimeDlls) {
@@ -481,7 +487,7 @@ $missingTop = @($expectedTopSorted | Where-Object { $topNames -notcontains $_ })
 if ($extraTop.Count -gt 0 -or $missingTop.Count -gt 0) {
     Fail ("发布包顶层内容不符合预期。多余：[{0}]；缺少：[{1}]" -f ($extraTop -join ', '), ($missingTop -join ', '))
 }
-Add-Check '顶层文件集合' $true 'rasterbeat.exe + 4 个运行时 DLL + README/CHANGELOG + assets/doc/resources/third_party'
+Add-Check '顶层文件集合' $true "rasterbeat.exe + $($RuntimeDlls.Count) 个运行时 DLL + README/CHANGELOG + assets/doc/resources/third_party"
 
 # 4.2 递归扫描：不允许 Mesa、测试 exe、构建/日志产物
 $pkgFiles = @(Get-ChildItem -LiteralPath $pkgDir -Recurse -File -Force | Sort-Object { $_.FullName.Substring($pkgDir.Length + 1) })
@@ -704,7 +710,7 @@ foreach ($dll in $RuntimeDlls) {
 }
 Add-Line "| resources/rasterbeat.ico | $((Get-Item -LiteralPath (Join-Path $pkgDir 'resources\rasterbeat.ico')).Length) | ``$($fileHashes['resources/rasterbeat.ico'])`` | 仓库 resources/；窗口图标回退（App.cpp:161） |"
 Add-Line ''
-Add-Line '运行时结论：release 目录内只需 `rasterbeat.exe` + 上表 4 个 DLL + `assets/` + `resources/` 即可运行；Mesa 软渲染 DLL 不随发布包分发（见“排除项”）。'
+Add-Line "运行时结论：release 目录内只需 ``rasterbeat.exe`` + 上表 $($RuntimeDlls.Count) 个 DLL + ``assets/`` + ``resources/`` 即可运行；Mesa 软渲染 DLL 不随发布包分发（见“排除项”）。"
 Add-Line ''
 Add-Line '运行校验（在暂存目录内执行）：'
 Add-Line ''
@@ -717,7 +723,7 @@ Add-Line '| 路径 | 文件数 | 字节 | 说明 |'
 Add-Line '| :--- | ---: | ---: | :--- |'
 [long]$runtimeDllBytes = 0
 foreach ($dll in $RuntimeDlls) { $runtimeDllBytes += (Get-Item -LiteralPath (Join-Path $pkgDir $dll)).Length }
-Add-Line "| rasterbeat.exe + 4 DLL | 5 | $($runtimeDllBytes + $exeSrcInfo.Length) | 可执行文件与运行时依赖 |"
+Add-Line "| rasterbeat.exe + $($RuntimeDlls.Count) DLL | $($RuntimeDlls.Count + 1) | $($runtimeDllBytes + $exeSrcInfo.Length) | 可执行文件与运行时依赖 |"
 Add-Line "| assets/charts | $($chartStats.Count) | $($chartStats.Bytes) | $($chartDirs.Count) 首演示谱（$((($chartDirs | ForEach-Object { $_.Name }) -join '、'))；chart.json ×$($chartFiles.Count) + 音频/封面） |"
 Add-Line "| assets/covers | $($coverStats.Count) | $($coverStats.Bytes) | 曲库封面 |"
 Add-Line "| assets/presets | $($presetsStats.Count) | $($presetsStats.Bytes) | 5 套社区资源包 + presets.json + README.md |"

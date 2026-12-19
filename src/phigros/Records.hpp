@@ -73,13 +73,15 @@ struct DemoSeed {
     double accuracy;
 };
 
-// Canonical demo seeds (2026-12-17 final acceptance set):
-//   人是猫 IN 987654 / 98.76%        人是猫 EZ 965432 / 96.54%
-//   Neon Raster HD 1000000 / 100.00%   Signal Horizon AT 994321 / 99.43%
-//   Glass Current EZ 987654 / 98.76%  Glass Current IN 987654 / 98.76%
-//     (the Glass Current pair covers the public 3-song clone, where no
-//      community package is present; songs are matched by title / id, so
-//      "人是猫" is found whatever the package folder is called)
+// Canonical demo seeds: every seed uses the difficulty the chart really has
+// (packages ship one chart each; the other difficulty slots are never shown).
+//   人是猫 IN 987654 / 98.76%           (community-01-renshimao)
+//   Neon Raster IN 1000000 / 100.00%    (public clone; built-in IN chart)
+//   Signal Horizon IN 994321 / 99.43%   (public clone; built-in IN chart)
+//   Glass Current IN 987654 / 98.76%    (public clone; built-in IN chart)
+//   Chronologika (HD) HD 976543 / 97.65% (community-08-chronologika-hd)
+// Songs are matched by title / id and fall back to `fallbackId`; the
+// Chronologika HD seed matches by id only so it cannot hit the IN entry.
 // Every other song / difficulty stays unplayed (0000000 / 00.00% / NEW).
 [[nodiscard]] const std::vector<DemoSeed>& demoSeeds();
 

@@ -27,7 +27,11 @@ struct InputEvent {
     int slot = 0;      // 0..4 keyboard, 100+pointerId for mouse/touch
     bool down = true;
     bool pointer = false;
-    double xNorm = 0.5; // pointer horizontal position inside the 16:9 stage, 0..1
+    // Pointer position in 16:9-stage units: 0..1 inside the stage, x right and
+    // y down (0 = top, 1 = bottom). Values outside [0,1] are letterbox / off
+    // stage positions and never hit a note. Only used when pointer is true.
+    double xNorm = 0.5;
+    double yNorm = 0.5;
 };
 
 struct NoteRuntimeState {
@@ -86,11 +90,17 @@ struct PlayResult {
 // earlier than advanceTo()'s current time are clamped to the current time.
 //
 // Slots: keyboard slots 0..4 are position-agnostic; pointer slots are
-// 100+pointerId with pointer=true and xNorm in [0,1]. A down event picks one
+// 100+pointerId with pointer=true and (xNorm, yNorm) in 16:9-stage units (0..1
+// inside the stage, y down; see NoteGeometry.hpp). A pointer down event only
+// hits a note when the click position lands on that note as drawn at the input
+// time: the rotated head rectangle, or for a Hold the visible body band between
+// head and tail (with a small tolerance, kNoteHitTolerance). Clicks outside the
+// stage, and clicks on empty space, hit nothing. A down event picks one such
 // unjudged Tap/Flick/Hold head within the Bad window: nearest time first, then
-// nearest note x (noteXNormalized at the input time) for pointers, then lowest
-// note index. One down event judges at most one note; a chord needs several
-// slots/pointers. A slot that is already down ignores repeated down events until
+// nearest note x for pointers (the lateral distance from the note's line
+// position), then lowest note index. Keyboard and other non-pointer slots keep
+// the old position-agnostic behaviour. One down event judges at most one note;
+// a chord needs several slots/pointers. A slot that is already down ignores repeated down events until
 // it is released. Drags and Fake notes are never candidates: Drags are auto
 // Perfect, Fakes are ignored entirely.
 //

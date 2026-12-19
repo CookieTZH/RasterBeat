@@ -220,6 +220,10 @@ struct Layout {
         return coverBBox.x + coverBBox.w - kSkewTan * (screenY - coverBox.y);
     }
     std::array<Vec2, kDifficultyCount> iconCenters{};
+    // Which difficulty slots are real for the selected song. Unavailable slots
+    // are not laid out (iconCenters stay at 0), not drawn, not clickable and
+    // have empty diffCells.
+    std::array<bool, kDifficultyCount> available{true, true, true, true};
     float iconSize = kIconSize;
 
     // cover credits
@@ -266,6 +270,9 @@ struct LayoutInput {
     int selectedView = 0;
     float playerT = 1.0f;
     float nameWidth = 106.0f;
+    // Real difficulty slots of the selected song; defaults to all four so
+    // existing callers / tests that do not care keep the legacy layout.
+    std::array<bool, kDifficultyCount> available{true, true, true, true};
 };
 
 [[nodiscard]] Layout buildLayout(const LayoutInput& input);

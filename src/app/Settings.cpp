@@ -71,7 +71,6 @@ fs::path findIconPng(const fs::path& assetsDir, const fs::path& sourceDir, const
 Settings defaultSettings(bool preferReducedMotion) {
     Settings settings;
     settings.theme = "dark";
-    settings.noteSpeed = 1.0f;
     settings.audioOffsetMs = 0.0f;
     settings.volume = 0.8f;
     settings.autoplay = false;
@@ -82,7 +81,6 @@ Settings defaultSettings(bool preferReducedMotion) {
 
 void clampSettings(Settings& settings) {
     if (settings.theme != "dark" && settings.theme != "light") settings.theme = "dark";
-    settings.noteSpeed = clampFloat(settings.noteSpeed, kNoteSpeedMin, kNoteSpeedMax, 1.0f);
     settings.audioOffsetMs = clampFloat(settings.audioOffsetMs, kAudioOffsetMinMs, kAudioOffsetMaxMs, 0.0f);
     settings.volume = clampFloat(settings.volume, 0.0f, 1.0f, 0.8f);
 }
@@ -130,10 +128,22 @@ bool loadSettings(const fs::path& file, Settings& out, bool& existed, std::strin
         const std::string theme = it->get<std::string>();
         if (theme == "dark" || theme == "light") out.theme = theme;
     }
-    out.noteSpeed = readNumber("noteSpeed", out.noteSpeed);
+    // A legacy "noteSpeed" key (removed feature) is intentionally ignored;
+    // every other unknown key is ignored the same way, so old settings files
+    // keep loading without losing their remaining values.
     out.audioOffsetMs = readNumber("audioOffsetMs", out.audioOffsetMs);
     out.volume = readNumber("volume", out.volume);
     out.autoplay = readBool("autoplay", out.autoplay);
+    out.multiplayer = readBool("multiplayer", false);
+    out.lowSpecAccepted = readBool("lowSpecAccepted", false);
+    if (auto it = root.find("club"); it != root.end() && it->is_array()) {
+        for (const auto& row : *it) {
+            if (out.club.size() >= 32) break;
+            if (row.is_array() && row.size() == 2 && row[0].is_string() && row[1].is_string() &&
+                row[0].get_ref<const std::string&>().size() <= 64 && row[1].get_ref<const std::string&>().size() <= 15)
+                out.club.emplace_back(row[0].get<std::string>(), row[1].get<std::string>());
+        }
+    }
     out.reduceMotion = readBool("reduceMotion", out.reduceMotion);
     if (auto it = root.find("resourcePack"); it != root.end() && it->is_string()) {
         out.resourcePack = it->get<std::string>();
@@ -149,10 +159,12 @@ bool saveSettings(const fs::path& file, const Settings& rawSettings, std::string
     json root;
     root["version"] = 1;
     root["theme"] = settings.theme;
-    root["noteSpeed"] = settings.noteSpeed;
     root["audioOffsetMs"] = settings.audioOffsetMs;
     root["volume"] = settings.volume;
     root["autoplay"] = settings.autoplay;
+    root["multiplayer"] = settings.multiplayer;
+    root["lowSpecAccepted"] = settings.lowSpecAccepted;
+    root["club"] = settings.club;
     root["reduceMotion"] = settings.reduceMotion;
     root["resourcePack"] = settings.resourcePack;
 

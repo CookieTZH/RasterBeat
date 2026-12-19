@@ -1,0 +1,7 @@
+#include <windows.h>
+
+/* Embedded runtime payload (payload.zip, built by scripts\build_portable.ps1). */
+101 RCDATA "payload.zip"
+
+/* Window / Explorer icon for the portable exe. */
+1 ICON "rasterbeat.ico"

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(RasterBeat VERSION 0.1.0 LANGUAGES C CXX)
+project(RasterBeat VERSION 0.2.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # Global settings
@@ -27,9 +27,9 @@ enable_language(RC)
 set(RB_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 # Application version string (shown by --version, the log header and the UI).
 # Keep the numeric part in project(VERSION ...) above; the suffix is the
-# pre-release label (v0.1.0dev3). Exposed to C++ as RB_VERSION
+# pre-release label (v0.2.0dev1). Exposed to C++ as RB_VERSION
 # (src/core/Version.hpp) and to the resource compiler via version.rc.in.
-set(RB_VERSION "0.1.0dev3")
+set(RB_VERSION "0.2.0dev1")
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/resources/version.rc.in
     ${CMAKE_CURRENT_BINARY_DIR}/generated/rb_version.rc @ONLY)
 
@@ -104,7 +104,12 @@ target_compile_definitions(rasterbeat PRIVATE
     RB_SOURCE_DIR="${RB_SOURCE_DIR}"
     RB_VERSION="${RB_VERSION}"
 )
-target_link_libraries(rasterbeat PRIVATE ${RB_WIN_LIBS})
+add_library(rb_community STATIC src/community/Room.cpp src/community/Search.cpp src/community/Profile.cpp)
+target_include_directories(rb_community PUBLIC ${RB_INCLUDE_DIRS})
+target_link_libraries(rb_community PUBLIC ws2_32 iphlpapi winhttp)
+target_sources(rasterbeat PRIVATE third_party/qrcodegen/qrcodegen.cpp)
+target_include_directories(rasterbeat PRIVATE third_party/qrcodegen)
+target_link_libraries(rasterbeat PRIVATE ${RB_WIN_LIBS} rb_community)
 
 # Keep resource paths relative to resources/app.rc and make windres find them.
 # The custom manifest is opt-in: the MinGW-w64 binutils auto-generates a default
@@ -152,6 +157,12 @@ function(rb_register_test target)
     )
     set_tests_properties(${target} PROPERTIES TIMEOUT ${ARG_TIMEOUT} LABELS "rasterbeat")
 endfunction()
+
+foreach(module room profile search)
+    add_executable(${module}_tests tests/${module}_tests.cpp)
+    target_link_libraries(${module}_tests PRIVATE rb_community)
+    rb_register_test(${module}_tests)
+endforeach()
 
 # Fail loudly if a test source disappears: silent skips (the old if(EXISTS)
 # wrappers) could make a broken checkout report "all green" with fewer tests.

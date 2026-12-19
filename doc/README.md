@@ -2,7 +2,7 @@
 
 > [!NOTE]
 >
-> 适用版本 v0.1.0dev3 ｜ 更新 2026-12-18 ｜ 状态 稳定
+> 适用版本 v0.2.0dev1 ｜ 更新 2026-12-19 ｜ 状态 稳定
 >
 > 本页是 `doc/` 的唯一入口。新增文档必须在本页登记；未创建的文档只在“规划中”列出，不提供死链。
 
@@ -13,6 +13,7 @@
 | 第一次打开仓库 | 根目录 [README.md](../README.md) → [主指引](./guide.md) |
 | 想在这台电脑上玩一局 | [主指引](./guide.md) → [谱面格式参考](./reference/chart-format.md) |
 | 想导入自己的音频与谱面 | [主指引](./guide.md) 的“导入社区谱面” → [谱面格式参考](./reference/chart-format.md) |
+| 想搜谱、算本地 RKS 或和朋友联机 | [社区与联机指南](./guides/community-guide.md) → [主指引](./guide.md) 的“搜谱、本地 RKS、好友与联机” |
 | 想换资源包皮肤 | [资源包指南](./guides/resource-pack-guide.md) → [素材来源与许可](../assets/NOTICE-来源与许可.md) |
 | 想改引擎代码 | [架构概览](./dev/architecture.md) → [音频时钟决策记录](./adr/0001-audio-clock-source.md) |
 | 想了解 Phigros 风格选歌界面 | [Phigros 风格选歌界面规格](./reference/phigros-web-ui-spec.md) → [选歌界面指引](./guides/song-select-guide.md) |
@@ -29,20 +30,21 @@
 | 文档 | 类型 | 状态 | 最后更新 |
 | :--- | :--- | :--- | :--- |
 | [STYLE.md](./STYLE.md) | 格式规范 | 稳定 | 2026-12-16 |
-| [guide.md](./guide.md) | 主指引 | 稳定 | 2026-12-18 |
-| [song-select-guide.md](./guides/song-select-guide.md) | 专题指引 | 稳定 | 2026-12-18 |
+| [guide.md](./guide.md) | 主指引 | 稳定 | 2026-12-19 |
+| [community-guide.md](./guides/community-guide.md) | 专题指引 | 稳定 | 2026-12-19 |
+| [song-select-guide.md](./guides/song-select-guide.md) | 专题指引 | 稳定 | 2026-12-19 |
 | [resource-pack-guide.md](./guides/resource-pack-guide.md) | 专题指引 | 稳定 | 2026-12-18 |
 | [chart-format.md](./reference/chart-format.md) | 参考手册 | 稳定 | 2026-12-18 |
 | [phigros-web-ui-spec.md](./reference/phigros-web-ui-spec.md) | 参考手册（外部整理稿 + 实现说明） | 稳定 | 2026-12-18 |
 | [phira-ui-spec.md](./reference/phira-ui-spec.md) | 参考手册（外部整理稿） | 草稿 | 2026-12-18 |
-| [architecture.md](./dev/architecture.md) | 开发者文档 | 稳定 | 2026-12-18 |
+| [architecture.md](./dev/architecture.md) | 开发者文档 | 稳定 | 2026-12-19 |
 | [backup.md](./dev/backup.md) | 开发者文档 | 稳定 | 2026-12-18 |
 | [external-projects-review.md](./dev/external-projects-review.md) | 开发者文档 | 稳定 | 2026-12-18 |
 | [chart-validation-report.md](./dev/chart-validation-report.md) | 开发者文档（验证报告） | 稳定 | 2026-12-18 |
 | [ui-overhaul-plan.md](./dev/ui-overhaul-plan.md) | 开发者文档 | 草稿 | 2026-12-18 |
 | [0001-audio-clock-source.md](./adr/0001-audio-clock-source.md) | 决策记录 | 已接受 | 2026-12-16 |
-| [README.md](../README.md) | 项目门面 | 快照 | 2026-12-18 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本记录 | 稳定 | 2026-12-18 |
+| [README.md](../README.md) | 项目门面 | 快照 | 2026-12-19 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本记录 | 稳定 | 2026-12-19 |
 
 素材与许可说明位于 [assets/NOTICE-来源与许可.md](../assets/NOTICE-来源与许可.md)；选歌模块的 API/数据/偏差说明位于 [src/phigros/README.md](../src/phigros/README.md)；资源包格式接入层说明位于 [src/respack/README.md](../src/respack/README.md)。三者不属于 `doc/` 的七类文档，但在素材、选歌与皮肤相关流程中作为必读入口。
 
@@ -91,6 +93,7 @@
 | 2026-12-16 | v0.1.0-dev | 登记 v0.1.0-dev 已落地文档；未实现文档移入“规划中”，避免死链 | lead |
 | 2026-12-17 | v0.1.0-dev.2 | 登记选歌指南、Phigros 选歌规格实现说明与 `src/phigros`；社区演示曲/截图边界说明 | lead |
 | 2026-12-18 | v0.1.0dev3 | 合并 dev.2 选歌文档并同步修复批次；登记外部项目评估与 UI 大调整方案；资源包改为随仓库/发行包分发，社区曲仍本地-only | lead |
+| 2026-12-19 | v0.2.0dev1 | 登记社区与联机指南；更新主指引/架构概览/选歌指南（搜谱、本地 RKS、好友与局域网、同机双打、`ctest` 10 组）；同步截图 `app-16..19`；Release 增单文件便携版说明 | lead |
 
 ## 相关文档
 

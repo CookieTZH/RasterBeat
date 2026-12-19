@@ -57,6 +57,7 @@
 #include <string_view>
 
 struct SDL_Window;
+struct SDL_GLContextState;
 
 namespace rb {
 
@@ -173,6 +174,8 @@ public:
     void setClearColor(Color color);
     void beginFrame();
     void beginFrame(Color clear);
+    // Between frames only: rebind the same GL context and all cached assets.
+    bool bindWindow(SDL_Window* window, SDL_GLContextState* context);
     void endFrame();
     void present();
     void flush();

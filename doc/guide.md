@@ -6,7 +6,7 @@
 >
 > 对应代码 `src/main.cpp`、`src/app/`
 
-本文带你在本机完成“构建并启动 RasterBeat → 在 Phigros 风格选歌页选曲 → 读一张谱 → 真正玩一局 → 导入社区谱面 → 调设置与资源包 → 用命令行截图”的完整流程；选歌页的逐项交互与成绩规则见[选歌界面指引](./guides/song-select-guide.md)，谱面字段与模块内部见[谱面格式参考](./reference/chart-format.md)与[架构概览](./dev/architecture.md)。
+本文带你在本机完成“构建并启动 RasterBeat → 在 Phigros 风格选歌页选曲 → 读一张谱 → 真正玩一局 → 导入社区谱面 → 在线搜谱 / 本地 RKS / 好友与联机 → 调设置与资源包 → 用命令行截图”的完整流程；选歌页的逐项交互与成绩规则见[选歌界面指引](./guides/song-select-guide.md)，Manager 搜谱、本地 RKS、好友/局域网联机与同机双打见[社区与联机指南](./guides/community-guide.md)，谱面字段与模块内部见[谱面格式参考](./reference/chart-format.md)与[架构概览](./dev/architecture.md)。
 
 ## 前置条件
 
@@ -26,42 +26,44 @@ ctest --test-dir build --output-on-failure
 .\build\rasterbeat.exe
 ```
 
-成功标志：测试全部通过（CTest 7 组）；随后出现 **Phigros 风格选歌页**：全屏黑色斜切布局，左侧曲目列表（本地/备份默认选中《人是猫》，公开克隆与发布包默认选中《Glass Current》），右侧大曲绘与四难度定数，底部 7 位分数与 `NEW`，右下“开始”按钮。
+成功标志：测试全部通过（CTest 10 组）；随后出现 **Phigros 风格选歌页**：全屏黑色斜切布局，左侧曲目列表（本地/备份默认选中《人是猫》，公开克隆与发布包默认选中《Glass Current》），右侧大曲绘与实际难度定数，底部 7 位分数与 `NEW`，右下“开始”按钮。
 
 > [!WARNING]
 >
 > 直接双击 `rasterbeat.exe` 前请确认 `build/SDL3.dll`、`build/assets/` 与 `build/resources/` 与 exe 位于同一目录（构建后会自动复制）。只复制 exe 会启动失败。
 
+不想解压或没有工具链时，直接下载 GitHub Releases 的 **`RasterBeat-v0.2.0dev1-portable.exe`**：单文件纯 exe（约 39 MB），把 exe、`SDL3.dll`、`assets/`、`resources/` 与许可证全部内嵌，放到任意目录或 U 盘双击即可游玩；首次运行解压到 `%LOCALAPPDATA%\RasterBeat\portable\v0.2.0dev1-<哈希>\` 后复用（缓存损坏会自动重解压），不安装、不写注册表，命令行参数（如 `--page`、`--screenshot`、`--version`）原样透传。绿色压缩包 `RasterBeat-v0.2.0dev1-win64.zip` 同样可用，解压后保留同目录的 `SDL3.dll`、`assets/`、`resources/` 即可。
+
 首次启动不写入仓库：设置、用户曲库、成绩与用户资源包位于 `%APPDATA%\CookieTZH\RasterBeat\`（`settings.json`、`charts/`、`records.json`、`respacks/`）。内置演示曲从 `build/assets/charts/` 只读加载；本地/备份含 6 首 Phira 社区演示曲、官方《Chronologika》IN/HD 验证谱（均仅本地，不进公开仓库/发布包）与 3 首原创演示曲（本地共 11 个条目）；公开克隆与发布包只有 3 首原创。窗口首次打开时应看到选歌页：
 
 <p align="center">
-  <img src="./img/app/app-10-songselect-1440x780.png" alt="Phigros 风格选歌页：左侧黑色斜带列出六首社区演示曲，人是猫选中；右侧大曲绘、四难度图标与光束、曲绘署名、小头像；底部四难度格、分数与 NEW、开始按钮" width="92%">
+  <img src="./img/app/app-10-songselect-1440x780.png" alt="Phigros 风格选歌页：左侧黑色斜带列出六首社区演示曲，人是猫选中；右侧大曲绘、实际难度图标与光束、曲绘署名、小头像；底部实际难度格、分数与 NEW、开始按钮" width="92%">
 </p>
 
 ## 选歌页：默认入口
 
 选歌页是独立的全屏界面（不带 Fluent 侧栏），与 Fluent 谱面库/设置/关于/游玩是两套视觉；完整交互、排序、成绩与预览规则见[选歌界面指引](./guides/song-select-guide.md)。
 
-1. 启动后点击左侧任意一行选曲：曲绘、模糊背景、署名、四难度定数与分数一起更新，并自动播放 15 秒循环预览。
-2. 点击右侧四个线性图标之一，或底部详情条的四难度格，切换 EZ / HD / IN / AT；两处高亮与列表所有行的数字同步。
+1. 启动后点击左侧任意一行选曲：曲绘、模糊背景、署名、实际难度与分数一起更新，并自动播放 15 秒循环预览。
+2. 右侧图标和底部难度格显示当前谱面的实际难度。若同一曲目有多个独立谱面（如《Chronologika》IN 和 HD），在左侧选对应条目。
 3. 点击左上“排序方式”循环 默认 / 难度 / 名称；点击右上玩家条或右下圆形小头像折叠/展开名称。
 4. 点击右下 **开始**：预览停止 → 2s 斜切黑幕 → 进入游玩；从选歌进入时，暂停/结算的返回按钮为“返回选歌”，返回后保留曲目/难度并显示本次成绩。
 5. 点击左上返回箭头进入 **Fluent 谱面库**；“设置”进入 Fluent 设置页；从侧栏“选歌”可随时回到选歌页。
 
 > [!NOTE]
 >
-> 一个曲目条目只有一张可玩谱面：EZ / HD / IN / AT 共用该谱面，成绩按难度分别记录；四难度独立谱面映射尚未实现。未游玩显示 `0000000` / `00.00%` / `NEW`；自动演示不写成绩。
+> 一个条目对应一张可玩谱面，只显示该谱面的实际难度。未游玩显示 `0000000` / `00.00%` / `NEW`；自动演示不写成绩。
 
-## 读一张谱并开始游玩
+## 浏览谱面库，在选歌页开始游玩
 
-**Fluent 谱面库** 页（选歌页返回箭头或侧栏“谱面库”）左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，再点 **开始游玩**。也可以直接点卡片上的 **游玩**。本地/备份曲库有 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创），公开克隆与发布包为 3 首原创 + 你的导入曲。
+**Fluent 谱面库** 页（选歌页返回箭头或侧栏“谱面库”）只负责浏览、管理与导入：左侧卡片网格展示当前曲库；点击任意卡片在右侧看封面、曲师、谱师、画师、等级、物量/判定点、时长与格式，以及“开始游玩请前往「选歌」页”的提示。谱面库不提供游玩入口，选中卡片或导入完成都不会跳转页面或自动开始游玩。本地/备份曲库有 11 个条目（6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创），公开克隆与发布包为 3 首原创 + 你的导入曲。
 
 <p align="center">
-  <img src="./img/app/app-01-library-dark.png" alt="Fluent 3 谱面库（本地 9 首：社区 6 首 + 原创 3 首）：左侧导航含选歌/谱面库/设置/关于，中间卡片网格与滚动，右侧选中谱面详情与开始游玩" width="70%">
+  <img src="./img/app/app-01-library-dark.png" alt="Fluent 3 谱面库（本地 11 个条目：6 首 Phira 社区曲 + 官方《Chronologika》IN/HD + 3 首原创）：左侧导航含选歌/谱面库/设置/关于，中间卡片网格与滚动，右侧选中谱面详情与前往选歌页的提示" width="70%">
 </p>
 
-1. 选一张谱（例如 **Neon Raster** 或社区曲 **人是猫**），确认右下 **开始游玩** 可用。
-2. 点击后进入 16:9 舞台：左上暂停、顶部居中连击、右上 7 位分数、顶部进度条、中央动态判定线与音符。
+1. 切换到 **选歌** 页（点击左侧导航“选歌”；启动时默认就在选歌页），选一张谱（例如 **Neon Raster** 或社区曲 **人是猫**），确认右下 **开始** 可用。
+2. 点击 **开始**（或按 `Enter`）后进入 16:9 舞台：左上暂停、顶部居中连击、右上 7 位分数、顶部进度条、中央动态判定线与音符。
 3. 用键盘或鼠标/触摸击打音符；音符到达判定线时按对应时机按下。
 
 成功标志：连击与分数随击打增长；漏掉音符时连击清零并出现 Miss；进度条随时间推进。
@@ -103,13 +105,26 @@ ctest --test-dir build --output-on-failure
 
 1. 导入 `.pez` / `.zip`：点 **导入 .pez**，选择包文件；或把文件拖入窗口。
 2. 导入文件夹：点 **导入文件夹**，选择包含 `chart.json` 的谱面文件夹；或把文件夹拖入窗口。
-3. 导入成功：右下角出现“已导入 …”Toast，曲库多出一张卡片并自动选中；导入失败：出现错误 Toast，原曲库不变。
+3. 导入成功：右下角出现“已导入 …”Toast，曲库多出一张卡片并自动选中高亮，方便你定位和查看新谱面；自动选中只是定位，不会切换页面，也不会自动开始游玩。导入失败：出现错误 Toast，原曲库不变。
 
-支持来源与字段见[谱面格式参考](./reference/chart-format.md)。当前构建**不支持** Kipphi KPA 与 PEC `.pec`；遇到时会给出明确错误，不会崩溃。无音频或音频损坏的谱面仍会导入并显示，但详情页的 **开始游玩** 会被禁用，并说明原因。
+支持来源与字段见[谱面格式参考](./reference/chart-format.md)。当前构建**不支持** Kipphi KPA 与 PEC `.pec`；遇到时会给出明确错误，不会崩溃。无音频或音频损坏的谱面仍会导入并显示，但谱面库详情会提示缺少文件、无法游玩；在选歌页按 **开始** 时会拒绝进入并说明原因（缺少谱面时该条目无法选中开始）。
 
 > [!WARNING]
 >
 > 导入会复制文件到用户曲库 `%APPDATA%\CookieTZH\RasterBeat\charts\`，不修改原包；同名导入会自动生成唯一目录名，不会覆盖已有谱面。请只导入你信任来源的谱面与资源包。
+
+## 搜谱、本地 RKS、好友与联机
+
+v0.2.0dev1 在侧栏新增三个页面，完整操作、规则与边界见[社区与联机指南](./guides/community-guide.md)：
+
+| 页面 | 一句话 | 入口 |
+| :--- | :--- | :--- |
+| **Manager · 搜谱** | 在 Phira / Phigros 来源在线搜索，Phira 结果可 **获取并导入** `.pez` 后 **定位到选歌页** | 侧栏 **Manager · 搜谱** |
+| **连接 · RKS** | 本地估算 RKS（起始值 + 27 常规 + 3 完美槽位，手打 ≥ 70% 才计入，自动演示不计）；可选 TapTap 扫码只确认身份 | 侧栏 **连接 · RKS** |
+| **好友与社团** | 当前谱面、同机双打（P1 `A S D F` / P2 `J K L ;`）、局域网房间（六位房间码）、好友备注与 IPv4 | 侧栏 **好友与社团** |
+
+- 低于建议配置（8 GB / 4 线程）时，**设置 → 游玩** 先出现 **已了解后果**，确认后才能开启 **多人对战**；好友页在关闭时显示原因与 **前往设置**。
+- 用户数据文件：`settings.json`（含 `multiplayer` / `lowSpecAccepted` / 好友 `club`）、`local-rks.json`、`records.json`、`downloads/`、`charts/`、`respacks/`，均在 `%APPDATA%\CookieTZH\RasterBeat\`（或 `--user-dir` 指定的目录）。
 
 ## 调设置与换肤
 
@@ -117,7 +132,6 @@ ctest --test-dir build --output-on-failure
 
 | 分组 | 项 | 说明 |
 | :--- | :--- | :--- |
-| 游玩 | 音符流速 | 0.5–2.0，只改变视觉滚动速度，不改变判定时间与音频时钟 |
 | 游玩 | 自动演示 | 进入游玩时全自动 Perfect |
 | 音频 | 音频偏移 | −200..+200 ms；正值让谱面相对音频延后，用于补偿声画延迟 |
 | 音频 | 音乐音量 | 0–100%，实时作用于音频回调输出 |
@@ -127,7 +141,7 @@ ctest --test-dir build --output-on-failure
 | 资源包 | 内置 / 社区资源包 | 选择音符贴图与打击特效皮肤；默认“内置（Fluent 绘制）”；找不到所选包时回退内置 |
 
 <p align="center">
-  <img src="./img/app/app-03-settings-dark.png" alt="设置页：左侧游玩与音频卡片（音符流速、自动演示、音频偏移、音乐音量），右侧外观与谱面库卡片，以及资源包选择区" width="70%">
+  <img src="./img/app/app-03-settings-dark.png" alt="设置页：左侧游玩与音频卡片（自动演示、音频偏移、音乐音量），右侧外观与谱面库卡片，以及资源包选择区" width="70%">
 </p>
 
 > [!NOTE]
@@ -149,7 +163,7 @@ ctest --test-dir build --output-on-failure
 # 指定曲目/难度；--demo-records 只在内存 seed 已游玩成绩
 .\build\rasterbeat.exe --page select --width 1440 --height 780 --song "Glass Current" --difficulty in --demo-records --user-dir build\screenshot_user --screenshot build\screenshots\app-11-songselect-in.png
 
-# 曲库深色截图（Fluent 谱面库；本地 9 首）
+# 曲库深色截图（Fluent 谱面库；本地 11 个条目）
 .\build\rasterbeat.exe --page library --theme dark --screenshot build\screenshots\library.png
 
 # 游玩第 17.1 秒的自动演示画面
@@ -164,9 +178,17 @@ ctest --test-dir build --output-on-failure
 
 # 跑完整局自动演示并退出（校验 AP / 1,000,000 / 完成时间）
 .\build\rasterbeat.exe --autoplay-run --chart "Neon Raster" --log build\autoplay.log
+
+# 社区页面截图：Manager / 连接 / 好友（好友页需在用户目录 settings.json 开启 multiplayer 才显示 LAN 卡片）
+.\build\rasterbeat.exe --page manager --theme dark --user-dir build\screenshot_user --screenshot build\screenshots\manager.png
+.\build\rasterbeat.exe --page connect --theme dark --user-dir build\screenshot_user --screenshot build\screenshots\connect.png
+.\build\rasterbeat.exe --page friends --theme dark --user-dir build\screenshot_user --screenshot build\screenshots\friends.png
+
+# 同机双打自动验证（输出 [duo] PASS；p1.png / p2.png 写到用户目录）
+.\build\rasterbeat.exe --local-duo-test --song "Neon Raster" --user-dir build\screenshot_duo
 ```
 
-成功标志：截图模式输出 `[screenshot] OK frames=...` 且 PNG 生成；`--autoplay-run` 输出 AP 通过并以退出码 0 结束。命令参数与默认值以 `--help` 为准；无音频设备时，截图模式仍按 `--at` 的确定性帧渲染，但 `--autoplay-run` 需要设备时钟。
+成功标志：截图模式输出 `[screenshot] OK frames=...` 且 PNG 生成；`--autoplay-run` 输出 AP 通过并以退出码 0 结束；`--local-duo-test` 输出 `[duo] PASS`。命令参数与默认值以 `--help` 为准；无音频设备时，截图模式仍按 `--at` 的确定性帧渲染，但 `--autoplay-run` 需要设备时钟。`scripts/capture_screenshots.ps1` 会一次生成 `app-01..19` 全部截图（含同机双打两张）。
 
 > [!NOTE]
 >
@@ -179,10 +201,14 @@ ctest --test-dir build --output-on-failure
 - [ ] 选歌页的返回箭头回 Fluent 谱面库、设置进 Fluent 设置页、侧栏“选歌”回选歌页；从选歌页开始游玩后暂停/结算按钮为“返回选歌”，返回后保留曲目/难度并显示成绩。
 - [ ] 进入 **Neon Raster** 或社区曲 **人是猫** 能完整游玩/自动演示到结算；`--autoplay-run --chart "Neon Raster"` 报告 AP / 1,000,000。
 - [ ] 暂停、继续、重新开始、返回曲库/选歌都可用；暂停期间音频与进度冻结；自动演示不写选歌成绩。
-- [ ] 能导入一个 `.pez` 或谱面文件夹；坏包/坏 JSON 被拒绝且原曲库不变。
+- [ ] 能导入一个 `.pez` 或谱面文件夹；坏包/坏 JSON 被拒绝且原曲库不变；导入成功后只出现 Toast 并在谱面库高亮定位新卡片，不跳转页面、不自动开始游玩；谱面库详情没有“开始游玩”按钮，在谱面库按 `Enter` 也不会启动游玩。
 - [ ] 设置修改会在重启后保留；深浅主题与减少动效生效。
 - [ ] 资源包列表能看到本地预设；选中后游戏内音符/特效使用对应皮肤，取消后回退内置绘制。
-- [ ] 截图与日志生成成功；README 中的截图与实际界面一致（`app-10..15` 为选歌页）。
+- [ ] **Manager · 搜谱** 能按关键词搜索并显示来源/详情；Phira 结果可 **获取并导入**（`.pez` 落到 `downloads/` 并进入曲库），成功后能 **定位到选歌页**；失败提示不覆盖已有谱面；断网时给出可读失败提示。
+- [ ] **连接 · RKS** 起始值可保存并在重启后保留；手打 ≥ 70% 的成绩计入本地提升，自动演示不计；TapTap 未配置时显示“TapTap 未连接 · RKS 为本地估算”。
+- [ ] 低配时 **设置 → 游玩** 需先勾选 **已了解后果** 才能开 **多人对战**；好友页关闭时显示“多人对战已关闭”与 **前往设置**。
+- [ ] **好友与社团** 能保存/移除好友；**同机双打 · 打开第二窗口** 打开两个独立窗口，`--local-duo-test` 输出 `[duo] PASS`；局域网房间可创建/加入（同曲同音频、六位房间码），断线或切出退出对战。
+- [ ] 截图与日志生成成功；README 中的截图与实际界面一致（`app-10..15` 为选歌页，`app-16..18` 为社区页面，`app-19` 为同机双打）。
 
 ## 常见问题
 
@@ -200,7 +226,7 @@ ctest --test-dir build --output-on-failure
 
 **选了 EZ，但进游戏后觉得像 IN 难度**
 
-当前一个曲目条目只有一张可玩谱面，EZ / HD / IN / AT 共用该谱面；战绩按所选难度分别记录。独立四难度谱面映射尚未实现，详见[选歌界面指引](./guides/song-select-guide.md)。
+当前每个条目只展示一张谱面的实际难度，战绩按条目与难度记录。没有其他难度格不代表加载失败，详见[选歌界面指引](./guides/song-select-guide.md)。
 
 **选歌页成绩没保存 / 为什么截图里有分数**
 
@@ -218,9 +244,9 @@ ctest --test-dir build --output-on-failure
 
 导入器会拒绝包含绝对路径、盘符、`..`、空名或控制字符的压缩包，并限制单文件 256 MiB / 总量 1 GiB / 4096 条目。请用可信来源重新打包，不要修改安全限制绕过。
 
-**导入的谱面没有声音或“开始游玩”是灰的**
+**导入的谱面没有声音，或开始游玩时被拒绝**
 
-曲库没有找到音频，或音频无法被 OGG/MP3/WAV/FLAC 解码。此时曲库仍会列出谱面，但详情页会禁用开始并说明原因。补齐可解码的音频文件后重新导入即可。
+曲库没有找到音频，或音频无法被 OGG/MP3/WAV/FLAC 解码。此时曲库仍会列出谱面，谱面库详情会提示“缺少谱面文件/缺少音频文件，无法开始游玩”等原因；在选歌页按 **开始** 时会弹出提示并留在选歌页，不会进入游玩。补齐可解码的音频文件后重新导入即可。
 
 **一个文件夹里有多个难度谱面，只导入了其中一首**
 
@@ -241,9 +267,11 @@ Mesa llvmpipe 下 `SDL_DestroyWindow` 会挂起，应用使用 `shutdown → flu
 | 2026-12-16 | v0.1.0-dev | 首版；构建、曲库、游玩、导入、设置、资源包与截图验证 | lead |
 | 2026-12-17 | v0.1.0-dev.2 | 默认入口改为 Phigros 选歌页；补选歌流程、9 首本地曲库/3 首公开 clone、成绩与预览、社区曲与截图 FAQ | lead |
 | 2026-12-18 | v0.1.0dev3 | 合并选歌页文档；同步修复批次与资源包分发口径（5 套预设随仓库/发行包，社区曲仍本地-only） | lead |
+| 2026-12-19 | v0.2.0dev1 | 新增搜谱、本地 RKS / TapTap 连接、好友与社团、局域网联机、同机双打、低配门槛；`ctest` 扩至 10 组；补社区页面截图与检查项；Release 增单文件便携版 `RasterBeat-v0.2.0dev1-portable.exe` | lead |
 
 ## 相关文档
 
+- [社区与联机指南](./guides/community-guide.md)
 - [选歌界面指引](./guides/song-select-guide.md)
 - [Phigros 风格选歌界面规格](./reference/phigros-web-ui-spec.md)
 - [谱面格式参考](./reference/chart-format.md)

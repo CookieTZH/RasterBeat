@@ -117,6 +117,7 @@ void App::initSelectScreen() {
     selectScreen_->setPreviewEnabled(!screenshotMode_);
     selectScreen_->setInstantPlay(false);  // the real UI always uses the 2 s curtain transition
     selectScreen_->setEntries(entries_);
+    refreshRating();
     // --demo-records: in-memory overlay only (never writes records.json).
     if (selectDemoRecords_) selectScreen_->seedDemoRecords(false);
     selectScreen_->setDifficulty(selectDifficulty_);
@@ -197,6 +198,13 @@ void App::recordPlayResult() {
     // NOTE: PlayResult::accuracy is a 0..1 fraction while the Phigros records
     // store uses 0..100 percent (records.json "accuracy": 98.76), so convert.
     const double accuracyPercent = finalResult_.accuracy * 100.0;
+    if (const auto* song = selectScreen_->selectedSong(); song && song->libraryEntryId == playEntryId_ &&
+        playRecordDifficulty_ >= 0 && playRecordDifficulty_ < 4 && song->available[playRecordDifficulty_]) {
+        profile_.record(song->id + ":" + std::to_string(playRecordDifficulty_),
+            song->ranking[playRecordDifficulty_], finalResult_.accuracy);
+        refreshRating();
+        if (!profile_.save(paths_.prefDir / "local-rks.json")) drawToast("本地 RKS 保存失败", ui::ToastKind::Warning);
+    }
     const bool saved = selectScreen_->recordResult(playEntryId_, playRecordDifficulty_, finalResult_.score,
         accuracyPercent);
     log("[records] recordResult song=" + playEntryId_ + " difficulty=" + std::to_string(playRecordDifficulty_) +
@@ -236,6 +244,11 @@ void App::drawSongSelect(double now) {
     selectScreen_->update(now, std::clamp(dt_, 0.0, 0.1), input, std::clamp(settings_.volume, 0.0f, 1.0f));
     selectScreen_->draw(renderer_, now, winW_, winH_);
 
+    if (settings_.multiplayer) {
+        renderer_.fillRoundRect({winW_ * .5f - 115, 12, 230, 30}, 15, Color::hex(0x101826, .92f));
+        renderer_.drawText("多人对战已开启  ·  同机双打 / 联机", winW_ * .5f, 19,
+            TextStyle{.size=12, .color=Color::hex(0x79DEFF), .align=TextAlign::Center});
+    }
     const phigros::Action action = selectScreen_->takeAction();
     if (!action.valid()) return;
     switch (action.kind) {
@@ -271,6 +284,10 @@ void App::drawSongSelect(double now) {
             selectDifficulty_ = difficulty;
             log("[select] action Play song=" + action.songId + " entry=" + action.libraryEntryId +
                 " difficulty=" + std::to_string(difficulty));
+            if (settings_.multiplayer && !cli_.selectFlowTest) {
+                goToPage(Page::Friends);
+                break;
+            }
             if (!startPlay(*entry, false, false, PlayReturn::SongSelect, difficulty)) {
                 log("[select] startPlay failed; returning to the select page");
                 // startPlay() left the page untouched on failure; re-enter so the

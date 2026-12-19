@@ -5,24 +5,35 @@
 // `Catalog` turns the generic RasterBeat `rb::LibraryEntry` list into the
 // song items shown by the Phigros-style song-select screen:
 //
-//   * Every entry becomes exactly one SongItem (community charts imported into
-//     the user library show up here too; the four difficulties share the same
-//     chart/audio/cover of that package).
-//   * The extended `info.txt` / `info.yml` keys are read here:
-//         EZRanking / HDRanking / INRanking / ATRanking   (difficulty constants)
+//   * Every entry becomes exactly one SongItem. A package contains ONE playable
+//     chart, so a SongItem exposes exactly ONE real difficulty (`available` is
+//     true for that slot only) — the four-difficulty grid of the reference
+//     layout is not invented here. Community charts imported into the user
+//     library show up here too.
+//   * The real difficulty is read from the raw metadata, not guessed:
+//         info.yml / info.yaml  `level:` label  and  `difficulty:` constant
+//                               (community / Phira packages — the authoritative
+//                               source; overrides the generated info.txt),
+//         info.txt              `Level:` label  (e.g. "IN  Lv.12") and the
+//                               matching `XXRanking` constant,
+//         chart META            level label (fallback when no info label),
+//         otherwise             IN (a bare package still shows one real slot).
+//     The displayed constant is the raw constant for that difficulty (e.g.
+//     INRanking 13.9 -> "13"); fallbacks for other difficulties are never
+//     shown. `ranking` is 0 for the unavailable slots.
+//   * Other extended `info.txt` / `info.yml` keys read here:
 //         SliceAudioStart                                  (preview start, seconds)
 //         Illustrator / Artist (or Composer) / Charter     (credits)
 //     Key matching is tolerant: case-insensitive, ignores spaces / '_' / '-',
 //     accepts both "Key: value" and "Key=value". Missing values fall back:
-//         ranking:  d = meta.difficulty (missing => 1)
-//                   EZ = max(1, d-4), HD = max(2, d-2), IN = d, AT = d+1
 //         SliceAudioStart: 0
 //         Illustrator / Artist / Charter: empty (the screen then omits the
 //         corresponding credit line instead of inventing text).
 //   * Default order is the LibraryEntry order (bundled entries are sorted by
-//     id by ChartLibrary). `Difficulty` sorts by the current difficulty's raw
-//     ranking descending; `Name` sorts by title ascending (byte-wise UTF-8
-//     string order, stable on ties).
+//     id by ChartLibrary). `Difficulty` sorts by the raw constant descending
+//     (for a song that lacks the current difficulty, its own real constant is
+//     used); `Name` sorts by title ascending (byte-wise UTF-8 string order,
+//     stable on ties).
 //
 // No original-game assets, fonts or data are referenced anywhere.
 
@@ -82,14 +93,25 @@ struct SongItem {
     std::filesystem::path chartPath;
 
     // Raw difficulty constants (not floored); the UI shows floor(ranking).
-    std::array<double, kDifficultyCount> ranking{1.0, 2.0, 1.0, 2.0};
+    // Only the real difficulty slot (see `available`) carries a constant; the
+    // other slots are 0 and never shown / never sorted on.
+    std::array<double, kDifficultyCount> ranking{0.0, 0.0, 0.0, 0.0};
+    // Exactly one real difficulty per package: the chart that actually ships in
+    // this entry. `available[d]` is true only for that difficulty.
+    std::array<bool, kDifficultyCount> available{false, false, false, false};
     double sliceAudioStart = 0.0; // preview start in seconds, >= 0
 
     std::string libraryEntryId;
     int libraryIndex = -1;
-    bool playable = true; // package has a readable chart path; all four difficulties share it
+    bool playable = true; // package has a readable chart path
 
-    // Display helper: floor(ranking[d]) clamped to >= 0.
+    // True when this package really ships difficulty `d` (i.e. the chart the
+    // entry plays is that difficulty).
+    [[nodiscard]] bool hasDifficulty(Difficulty difficulty) const noexcept;
+    // The song's real / default difficulty (the available slot; IN if none).
+    [[nodiscard]] Difficulty defaultDifficulty() const noexcept;
+
+    // Display helper: floor(ranking[d]) clamped to >= 0 (0 for unavailable).
     [[nodiscard]] int displayRanking(Difficulty difficulty) const noexcept;
 };
 
@@ -98,7 +120,17 @@ struct SongItem {
 struct InfoExtras {
     std::optional<double> ranking[kDifficultyCount];
     std::optional<double> sliceAudioStart;
-    std::optional<double> level; // numeric level parsed from "Level: IN  Lv.12" (fallback base)
+    std::optional<double> level; // numeric level parsed from "Level: IN  Lv.12"
+    // Real difficulty of the chart: difficulty token read from a "Level:" label
+    // ("IN  Lv.12" -> IN). When info.yml/yaml is present its label wins over the
+    // generated info.txt.
+    std::optional<Difficulty> levelDifficulty;
+    // Exact chart constant from a raw `difficulty:` key (e.g. 12.800003 in
+    // Phira's info.yml); preferred over the info.txt XXRanking value.
+    std::optional<double> chartDifficulty;
+    // True when info.yml / info.yaml supplied the level label / chart constant
+    // (the raw source), so its values were applied over info.txt.
+    bool rawYml = false;
     std::string illustrator;
     std::string artist;
     std::string charter;
@@ -106,8 +138,10 @@ struct InfoExtras {
 };
 
 // Reads info.txt first and then info.yml / info.yaml from `directory`, filling
-// any key that is still missing from the later file. Never throws; a missing or
-// unreadable directory yields empty extras.
+// any key that is still missing from the later file. The raw info.yml / yaml
+// `level:` / `difficulty:` pair is authoritative for the real difficulty and
+// its constant (it overrides the generated info.txt). Never throws; a missing
+// or unreadable directory yields empty extras.
 [[nodiscard]] InfoExtras readInfoExtras(const std::filesystem::path& directory);
 
 class Catalog {

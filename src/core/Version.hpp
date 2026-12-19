@@ -5,7 +5,7 @@
 // through the RB_VERSION compile definition; the fallback keeps standalone
 // syntax checks working without the CMake target.
 #ifndef RB_VERSION
-#define RB_VERSION "0.1.0"
+#define RB_VERSION "0.2.0"
 #endif
 
 namespace rb {

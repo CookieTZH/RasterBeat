@@ -6,6 +6,10 @@
 // autoplay-run verification modes.
 
 #include "app/Settings.hpp"
+#include "community/Room.hpp"
+#include "community/Profile.hpp"
+#include "community/Search.hpp"
+#include <future>
 #include "audio/AudioEngine.hpp"
 #include "chart/Library.hpp"
 #include "game/GameSession.hpp"
@@ -65,6 +69,7 @@ struct CliOptions {
     // select page (selection + difficulty preserved) -> exit. With --autoplay the
     // round is an autoplay demo, which must NOT write a record.
     bool selectFlowTest = false;
+    bool localDuoTest = false;
 };
 
 struct AppOptions {
@@ -73,7 +78,7 @@ struct AppOptions {
     std::filesystem::path sourceDir;  // repository root, compiled-in fallback
 };
 
-enum class Page { SongSelect, Library, Settings, About, Play };
+enum class Page { SongSelect, Library, Manager, Connect, Friends, Settings, About, Play };
 enum class Overlay { None, Pause, Result };
 
 // Where the play page returns to when the player exits / finishes: the song
@@ -125,7 +130,7 @@ private:
     Page pageFromCli() const;
     void goToPage(Page page);
     void rescanLibrary(bool announce);
-    void importPaths(const std::vector<std::string>& paths, bool announce = true);
+    std::string importPaths(const std::vector<std::string>& paths, bool announce = true);
     void openPackageDialog();
     void openFolderDialog();
     void selectEntry(const std::string& id, bool animate);
@@ -162,7 +167,9 @@ private:
     void finishPlay();
     void releaseGameInputs(double chartTime);
     void sendKeyInput(int slot, bool down);
-    void sendPointerInput(int slot, bool down, double xNorm, bool pointer);
+    // (xNorm, yNorm) are 16:9-stage coordinates (0..1 inside the stage, y down);
+    // values outside [0,1] are letterbox / off-stage clicks and hit no note.
+    void sendPointerInput(int slot, bool down, double xNorm, double yNorm, bool pointer);
     void updatePlay(double now, double dt);
     double chartTimeFromRaw(double raw) const;
     Rect stageRect() const;
@@ -171,7 +178,10 @@ private:
     // ---- queries -----------------------------------------------------------
     const LibraryEntry* selectedEntry() const;
     const LibraryEntry* findEntry(const std::string& id) const;
-    std::string startDisabledReason(const LibraryEntry& entry) const;
+    // Explains why a library entry cannot be played from the song-select page
+    // (missing chart/audio or unavailable audio device); shown in the library
+    // detail panel as a warning. Empty when the entry is playable.
+    std::string unplayableReason(const LibraryEntry& entry) const;
     Color entryAccent(const LibraryEntry& entry) const;
     Texture* texture(const std::filesystem::path& path, bool blur = false);
     Texture* entryCover(const LibraryEntry& entry, bool blur = false);
@@ -183,11 +193,52 @@ private:
     void drawSettingsPage(double now, const Rect& content);
     void drawAboutPage(double now, const Rect& content);
     void drawPlay(double now);
-    void drawStage(double now);
+    void drawStage(double now, const GameSession& session);
+    bool startLocalDuo(const LibraryEntry& entry);
+    void closeLocalDuo();
+    bool localEvent(const SDL_Event& event);
+    void drawLocalPlayer(bool second);
+    bool presentSecond();
+    int testLocalDuo();
+    struct LocalDuo {
+        SDL_Window* window = nullptr; // kept hidden between matches for Mesa
+        SDL_Rect original{};
+        bool maximized = false;
+        bool focusLost = false;
+        double startAt = 0;
+        std::unique_ptr<GameSession> partner;
+    } local_;
     void drawHud(double now);
     void drawPauseDialog(double now);
     void drawResultDialog(double now);
     void drawToast(const std::string& message, ui::ToastKind kind, double duration = 2.6);
+
+    void drawCommunity();
+    void drawManager();
+    void drawConnection();
+    void drawFriends();
+    void drawDuelStatus();
+    void updateRoom(double now);
+    void leaveRoom();
+    void refreshRating();
+    void editField(std::string& value, Rect rect, const char* hint);
+    void focusField(std::string* value);
+    bool fieldEvent(const SDL_Event& event);
+    void pollSearch();
+    community::Profile profile_;
+    community::Room room_;
+    bool lowSpec_ = false, duel_ = false, preparing_ = false;
+    std::string address_, pinText_, friendName_, localIp_, baseline_, query_, searchStatus_;
+    std::string* field_ = nullptr;
+    int source_ = 0;
+    std::future<community::SearchResult> searchJob_;
+    std::future<std::string> downloadJob_;
+    std::filesystem::path downloadPath_;
+    std::string downloadedId_;
+    std::vector<community::SearchItem> searchItems_;
+    std::string qrUrl_;
+    std::vector<unsigned char> qrPixels_;
+    int qrSize_ = 0;
 
     // ---- state: options / paths -------------------------------------------
     CliOptions cli_;
@@ -316,7 +367,12 @@ private:
     bool playPointerActive_ = false;
     bool playShieldPointer_ = true;
     std::array<bool, 5> gameKeySent_{false, false, false, false, false};
-    std::unordered_map<int, std::pair<int, double>> touchActive_; // fingerId -> (slot, xNorm)
+    struct TouchPointerState {
+        int slot = 100;
+        double xNorm = 0.5;
+        double yNorm = 0.5;
+    };
+    std::unordered_map<int, TouchPointerState> touchActive_; // fingerId -> slot + last stage position
     double ignoreMouseUntil_ = 0.0;
     double touchIgnoreUntil_ = 0.0;
 

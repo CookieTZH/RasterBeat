@@ -1833,6 +1833,13 @@ void Renderer::setClearColor(Color color) {
     if (impl_) impl_->clearColor = color;
 }
 
+bool Renderer::bindWindow(SDL_Window* window, SDL_GLContext context) {
+    if (!ready() || !window || !context || !SDL_GL_MakeCurrent(window, context)) return false;
+    impl_->window = window;
+    impl_->syncSizes();
+    return true;
+}
+
 void Renderer::beginFrame() {
     beginFrame(impl_ ? impl_->clearColor : Color::hex(0x1C1C1C));
 }

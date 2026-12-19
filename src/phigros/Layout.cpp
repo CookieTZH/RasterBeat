@@ -104,10 +104,22 @@ Layout buildLayout(const LayoutInput& input) {
     const float iconRight = w - kIconRightMargin * k;
     const float iconY = kIconCenterY * k;
     L.iconSize = iconSize;
-    for (int i = 0; i < kDifficultyCount; ++i) {
-        const float cx = iconRight - (static_cast<float>(kDifficultyCount - 1 - i)) * (iconSize + iconGap) -
-                         iconSize * 0.5f;
-        L.iconCenters[static_cast<std::size_t>(i)] = Vec2{cx, iconY};
+    L.available = input.available;
+    // Only real difficulty slots get an icon: n available icons right-aligned to
+    // the same right edge (n == 4 reproduces the legacy four-icon row).
+    {
+        int count = 0;
+        for (int i = 0; i < kDifficultyCount; ++i) {
+            if (input.available[static_cast<std::size_t>(i)]) ++count;
+        }
+        int rank = 0;
+        for (int i = 0; i < kDifficultyCount; ++i) {
+            if (!input.available[static_cast<std::size_t>(i)]) continue;
+            const float cx = iconRight - static_cast<float>(count - 1 - rank) * (iconSize + iconGap) -
+                             iconSize * 0.5f;
+            L.iconCenters[static_cast<std::size_t>(i)] = Vec2{cx, iconY};
+            ++rank;
+        }
     }
 
     L.sigSize1 = 19.0f * k;
@@ -124,10 +136,25 @@ Layout buildLayout(const LayoutInput& input) {
     // The white difficulty block starts flush with the bar's left edge (the
     // selected EZ cell's visible AABB left == bar's AABB left), so the green /
     // red / blue / dark selected cell covers the very left of the bar.
-    L.whiteContainer = Rect{barX, barY, kWhiteContainerW, kDetailBarH};
+    // The white container and the cells are sized by the song's REAL difficulty
+    // count: one real chart -> one 68px cell / 68px white block; all four -> the
+    // legacy 308px block with four cells. Cells stay packed from the bar's left
+    // edge; unavailable slots keep an empty rect.
+    int availableCount = 0;
     for (int i = 0; i < kDifficultyCount; ++i) {
+        if (input.available[static_cast<std::size_t>(i)]) ++availableCount;
+    }
+    const float whiteW = availableCount > 0
+                             ? static_cast<float>(availableCount) * kCellW +
+                                   static_cast<float>(availableCount - 1) * kCellGap
+                             : 0.0f;
+    L.whiteContainer = Rect{barX, barY, whiteW, kDetailBarH};
+    int rank = 0;
+    for (int i = 0; i < kDifficultyCount; ++i) {
+        if (!input.available[static_cast<std::size_t>(i)]) continue;
         L.diffCells[static_cast<std::size_t>(i)] =
-            Rect{barX + static_cast<float>(i) * (kCellW + kCellGap), barY, kCellW, kDetailBarH};
+            Rect{barX + static_cast<float>(rank) * (kCellW + kCellGap), barY, kCellW, kDetailBarH};
+        ++rank;
     }
     L.scoreCenterX = barX + kScoreCenterOffset;
     L.scoreY = barY + 30.0f;
@@ -211,7 +238,9 @@ Hit hitTest(const Layout& layout, float px, float py) {
         if (py >= bar.y - 10.0f && py <= bar.y + bar.h + 10.0f) {
             const float localX = localXInSkewBox(bar, px, py);
             for (int i = 0; i < kDifficultyCount; ++i) {
+                if (!layout.available[static_cast<std::size_t>(i)]) continue;
                 const Rect& cell = layout.diffCells[static_cast<std::size_t>(i)];
+                if (cell.w <= 0.0f) continue;
                 if (localX >= cell.x - 4.0f && localX <= cell.x + cell.w + 4.0f) {
                     hit.control = Control::DiffCell;
                     hit.index = i;
@@ -223,6 +252,7 @@ Hit hitTest(const Layout& layout, float px, float py) {
 
     // Difficulty icon row.
     for (int i = 0; i < kDifficultyCount; ++i) {
+        if (!layout.available[static_cast<std::size_t>(i)]) continue;
         const Vec2& c = layout.iconCenters[static_cast<std::size_t>(i)];
         const float half = layout.iconSize * 0.5f + 10.0f;
         if (px >= c.x - half && px <= c.x + half && py >= c.y - half && py <= c.y + half) {

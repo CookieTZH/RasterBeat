@@ -8,22 +8,29 @@
 // failing. All values are clamped to the ranges advertised in the settings page.
 
 #include <filesystem>
+#include <vector>
+#include <utility>
 #include <string>
 
 namespace rb::app {
 
 struct Settings {
     std::string theme = "dark";   // "dark" | "light"
-    float noteSpeed = 1.0f;       // 0.5 .. 2.0 (visual scroll distance only)
+    // Note: there is deliberately no player "note speed" setting. Note/Hold
+    // scroll speed is defined by the chart author's judge-line speed events
+    // (Phigros/RPE), so a player multiplier would make Hold length and note
+    // spacing disagree with the chart. A legacy "noteSpeed" key in an older
+    // settings.json is ignored by the tolerant loader.
     float audioOffsetMs = 0.0f;   // -200 .. 200; positive delays the chart against the audio
     float volume = 0.8f;          // 0 .. 1
+    bool multiplayer = false;
+    bool lowSpecAccepted = false;
+    std::vector<std::pair<std::string, std::string>> club; // local friend label + LAN IP
     bool autoplay = false;        // auto demo mode
     bool reduceMotion = false;    // collapse UI animations
     std::string resourcePack;     // "" = built-in Fluent drawing; otherwise a respack id
 };
 
-inline constexpr float kNoteSpeedMin = 0.5f;
-inline constexpr float kNoteSpeedMax = 2.0f;
 inline constexpr float kAudioOffsetMinMs = -200.0f;
 inline constexpr float kAudioOffsetMaxMs = 200.0f;
 
