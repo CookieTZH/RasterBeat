@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "padding": { "pixels": 32, "screenWidth": 0.071, "screenHeight": 0.071, "screen": false, "geometryOnly": true },
+  "targets": {
+    "activeCompose": {
+      "scaleX": 0.125,
+      "scaleY": 0.125,
+      "format": "r8"
+    },
+    "disabledCompose": {
+      "scaleX": 0.125,
+      "scaleY": 0.125,
+      "format": "rg8"
+    },
+    "effects": {
+      "scaleX": 0.25,
+      "scaleY": 0.25,
+      "format": "r8",
+      "filter": "linear"
+    },
+    "sceneColor": {
+      "scaleX": 0.16666666666666666,
+      "scaleY": 0.16666666666666666,
+      "format": "rgba8"
+    },
+    "touchHover": {
+      "scaleX": 0.125,
+      "scaleY": 0.125,
+      "format": "r8"
+    }
+  },
+  "passes": [
+    {
+      "shader": "composeActive.glsl",
+      "output": "activeCompose"
+    },
+    {
+      "shader": "composeDisabled.glsl",
+      "output": "disabledCompose"
+    },
+    {
+      "shader": "edge.glsl",
+      "output": "effects",
+      "inputs": {
+        "composeRT": "activeCompose"
+      }
+    },
+    {
+      "shader": "disabled.glsl",
+      "output": "$screen",
+      "inputs": {
+        "composeRT": "disabledCompose"
+      }
+    },
+    {
+      "shader": "ready.glsl",
+      "output": "disabledCompose.g"
+    },
+    {
+      "shader": "copy.glsl",
+      "output": "sceneColor",
+      "inputs": {
+        "mainTex": "$screen"
+      }
+    },
+    {
+      "shader": "touchMask.glsl",
+      "output": "touchHover"
+    },
+    {
+      "shader": "main.glsl",
+      "output": "$screen",
+      "inputs": {
+        "composeRT": "activeCompose",
+        "effectRT": "effects",
+        "readyComposeRT": "disabledCompose",
+        "sceneColorRT": "sceneColor",
+        "touchHoverRT": "touchHover"
+      }
+    }
+  ],
+  "blockMask": {
+    "scaleX": 0.125,
+    "scaleY": 0.125
+  },
+  "author": "Stellate"
+}
