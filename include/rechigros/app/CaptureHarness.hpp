@@ -12,7 +12,7 @@ struct AppContext;
 //
 // Supported names: home, library, library-online, library-manage, settings-video,
 // settings-audio, settings-replay, settings-more, detail, result, calibration, game,
-// game-pause, game-practice.
+// game-pause, game-practice, community.
 // An aspect ratio override of 0 keeps the default capture value; a positive value lets a
 // capture reproduce the narrow-stage treatment.
 void setupCaptureScreen(AppContext& context, const std::string& screen,

@@ -1,0 +1,12 @@
+{
+  "name": "Chronostasis",
+  "chart": "chart.json",
+  "music": "Chronostasis.ogg",
+  "illustration": "Illustration.png",
+  "level": "EZ Lv.6",
+  "difficulty": "EZ 6",
+  "composer": "黑皇帝",
+  "charter": "Uvernight",
+  "illustrator": "Sand",
+  "chartOffsetMs": 0
+}

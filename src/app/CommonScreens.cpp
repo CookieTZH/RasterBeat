@@ -191,35 +191,32 @@ AppContext::AppContext(std::filesystem::path root)
 
 void AppContext::seedBundledSample() {
   // The library is built by importing packs, exactly as the interface's own import actions
-  // do, so nothing is pre-installed and a fresh profile starts with the empty-state text.
-  // The hook is kept for build and capture setups that need a deterministic starting pack
-  // without driving the import flow; it copies the bundled example out of the package once
-  // and records that it happened, so a later deletion is not undone.
-  const auto marker = dataRoot / "sample-seeded";
+  // do. Bundled packs give a fresh installation the Chronostasis difficulties and the
+  // prebuilt HumanCat chart without asking the player to find and import a package first.
+  // A marker makes this a one-time operation, so deleting a bundled pack later is not
+  // undone on the next launch.
+  const auto marker = dataRoot / "sample-seeded-v2";
   std::error_code error;
   if (std::filesystem::is_regular_file(marker, error)) return;
-  const auto& assets = platform::assetRoot();
-  const char* const kFiles[] = {"chart.json", "info.json", "chart.wav", "cover.jpg"};
-  std::vector<std::filesystem::path> materialised;
-  for (const char* name : kFiles) {
-    const auto path = platform::AssetManager::materialize(assets,
-        std::string("sample/") + name);
-    if (!path.empty()) materialised.push_back(path);
-  }
-  if (materialised.size() == std::size(kFiles)) {
-    const auto staging = dataRoot / "sample-staging";
-    std::filesystem::create_directories(staging, error);
-    for (const auto& source : materialised) {
-      std::filesystem::copy_file(source, staging / source.filename(),
-          std::filesystem::copy_options::overwrite_existing, error);
+  const auto sampleRoot = platform::assetRoot() / "sample";
+  std::vector<std::filesystem::path> packs;
+  if (std::filesystem::is_directory(sampleRoot, error)) {
+    for (const auto& entry : std::filesystem::directory_iterator(sampleRoot, error)) {
+      if (entry.is_directory(error)) packs.push_back(entry.path());
     }
+  }
+  // Chronostasis IN is the intended default, so import EZ, HD and IN in a stable order; the
+  // library sorts the records, and the detail screen selects the first matching pack.
+  std::sort(packs.begin(), packs.end());
+  for (const auto& pack : packs) {
     try {
-      (void)library.importDirectory(staging);
-    } catch (const std::exception&) {
-      // A malformed example must not stop the interface from starting.
+      (void)library.importDirectory(pack);
+    } catch (const std::exception& error) {
+      // A malformed bundled pack must not stop the interface from starting.
+      std::fprintf(stderr, "bundled pack %s: %s\n", pack.string().c_str(), error.what());
     }
-    std::filesystem::remove_all(staging, error);
   }
+  (void)std::filesystem::create_directories(dataRoot, error);
   std::ofstream writeMarker(marker);
   writeMarker << "1\n";
 }
@@ -523,7 +520,7 @@ void drawHomeScreen(AppContext& context) {
   titleStyle.bold = true;
   titleStyle.align = ui::HAlign::Center;
   titleStyle.valign = ui::VAlign::Middle;
-  ui::drawLabel(drawList, canvas, titleBox, "ReChigros", titleStyle, context.nowSec);
+  ui::drawLabel(drawList, canvas, titleBox, "RasterBeat", titleStyle, context.nowSec);
 
   // Menu block: a 457 x 204 design-unit area 134 units below the top edge, centred. It
   // holds the start panel, the character that overlaps its lower edge and the side entries.
@@ -545,44 +542,22 @@ void drawHomeScreen(AppContext& context) {
   const ui::PanelStyle startPanel =
       ui::glassPanel(ui::argb(0xA5222A35U), ui::argb(0xB8FFFFFFU));
 
-  // The panel's top edge starts after the skew offset, so the label follows that edge.
-  const float startSkew = std::min(kSkewSlope * kStartHeight, kStartWidth * 0.42F);
-  const float labelLeft = kMenuLeft + startSkew + 16.0F;
-  const ui::Box startLabelBox{labelLeft, kMenuTop + 8.0F,
-      labelLeft + (kStartWidth - startSkew - 16.0F - 12.0F), kMenuTop + 8.0F + 54.0F};
+  // Centre the start label in the skewed panel; the panel is the primary call to action.
+  const ui::Box startLabelBox{kMenuLeft, kMenuTop, kMenuLeft + kStartWidth,
+      kMenuTop + kStartHeight};
   ui::TextStyle startLabelStyle;
-  // The start panel label is drawn smaller than its box height: 28 density units keeps the
-  // rendered label at the same size as the running interface.
-  startLabelStyle.sizeDp = 28.0F;
+  startLabelStyle.sizeDp = 34.0F;
   startLabelStyle.bold = true;
-  startLabelStyle.align = ui::HAlign::Left;
+  startLabelStyle.align = ui::HAlign::Center;
   startLabelStyle.valign = ui::VAlign::Middle;
 
   const ui::Interaction start = ui::panelInteraction("##home_start", canvas, startBox, startPanel);
   ui::drawPanelShape(drawList, canvas, startBox, startPanel);
   ui::drawLabel(drawList, canvas, startLabelBox, "开始游玩", startLabelStyle, context.nowSec);
 
-  // Character artwork, anchored to the bottom edge of the start panel and overlapping it.
-  const std::uint64_t meowTexture = assetTexture(context, "res/meow.png", 320);
-  if (meowTexture != 0) {
-    const int meowTextureWidth = context.textures.width(meowTexture);
-    const int meowTextureHeight = context.textures.height(meowTexture);
-    const float meowSize = canvas.units(104.0F);
-    const float outset = std::max(1.0F, std::round(meowSize * 11.0F / 524.0F));
-    const ui::PxRect menuPixels = ui::toPixels(canvas,
-        ui::Box{kMenuLeft, kMenuTop, kMenuLeft + kMenuWidth, kMenuTop + kStartHeight});
-    // The horizontal offset is a layout-space value in the same space as the panel sizes.
-    const float left = menuPixels.min.x
-        + std::round((canvas.units(kStartWidth) - meowSize) * 0.5F) - std::round(canvas.units(14.0F));
-    const float top = menuPixels.min.y + canvas.units(kStartHeight) - meowSize + outset;
-    ui::drawImage(drawList,
-        ui::PxRect{ui::Point(left, top), ui::Point(left + meowSize, top + meowSize)}, meowTexture,
-        meowTextureWidth, meowTextureHeight, ui::ImageFit::Fill);
-  }
-
   // Side entries: each one is 52 units tall, 20 apart, and shifted left by the slant of
   // the stack so their leading edges line up with the start panel's edge.
-  const char* const sideLabels[3] = {"游玩设置", "资源包", "活动"};
+  const char* const sideLabels[3] = {"游玩设置", "资源包", "社区"};
   int sidePressed = -1;
   for (int index = 0; index < 3; ++index) {
     const float stackTop = canvas.units((kButtonHeight + kButtonGap) * static_cast<float>(index));
@@ -654,7 +629,7 @@ void drawHomeScreen(AppContext& context) {
     navigateTo(context, Screen::Settings);
     notify(context, "可在视频页导入皮肤资源");
   } else if (sidePressed == 2) {
-    notify(context, "暂无活动");
+    navigateTo(context, Screen::Community);
   }
 }
 

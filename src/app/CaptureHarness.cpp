@@ -133,7 +133,10 @@ std::string chartIdForName(AppContext& context, const std::string& name) {
     std::transform(needle.begin(), needle.end(), needle.begin(),
         [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
     for (const auto& record : context.library.records()) {
-      std::string haystack = record.songName;
+      // Song name, difficulty label and pack directory are all useful selectors: several
+      // difficulties of one song share the same song name, so "game:IN" must reach the IN pack.
+      std::string haystack = record.songName + " " + record.difficulty + " " + record.info.level + " " +
+                             platform::pathToUtf8(record.rootDir.filename());
       std::transform(haystack.begin(), haystack.end(), haystack.begin(),
           [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
       if (haystack.find(needle) != std::string::npos) return record.id;
@@ -148,7 +151,7 @@ std::string chartIdForName(AppContext& context, const std::string& name) {
 void applyCaptureSettings(AppContext& context, float aspectRatioOverride) {
   Settings& settings = context.settings;
   settings.keyScale = 1.0F;
-  settings.backgroundDim = 1.0F;
+  settings.backgroundDim = 0.25F;
   settings.aspectRatio = aspectRatioOverride > 0.0F ? aspectRatioOverride : 1.77777F;
   settings.scrollSpeed = 1.0F;
   settings.judgeLineWidth = 1.0F;
@@ -275,6 +278,15 @@ void setupCaptureScreen(AppContext& context, const std::string& spec, float aspe
 
   if (screen == "home") {
     context.screen = Screen::Home;
+    return;
+  }
+  if (screen == "splash") {
+    context.screen = Screen::Splash;
+    context.splashStartSec = -1.0;
+    return;
+  }
+  if (screen == "community") {
+    context.screen = Screen::Community;
     return;
   }
   if (screen == "library") {

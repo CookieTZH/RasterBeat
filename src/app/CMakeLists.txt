@@ -2,11 +2,13 @@ set(RECHIGROS_APP_SOURCES
   main.cpp
   Application.cpp
   CommonScreens.cpp
+  SplashScreen.cpp
   LibraryScreen.cpp
   DetailScreen.cpp
   SettingsScreen.cpp
   CalibrationScreen.cpp
   ResultScreen.cpp
+  CommunityScreen.cpp
   GameScreen.cpp
   ScreenCommon.cpp
   Ui.cpp
@@ -43,6 +45,35 @@ else()
   add_executable(ReChigros ${RECHIGROS_APP_SOURCES})
 endif()
 
+if(WIN32)
+  # A Windows release is one executable. The asset tree is archived during the build and
+  # embedded as an RCDATA resource; the runtime extracts it on first launch when no assets
+  # folder sits beside the executable.
+  file(GLOB_RECURSE RECHIGROS_BUNDLED_ASSET_FILES CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/assets/*")
+  set(RECHIGROS_EMBEDDED_ASSETS_ZIP "${CMAKE_CURRENT_BINARY_DIR}/assets.zip")
+  add_custom_command(
+    OUTPUT "${RECHIGROS_EMBEDDED_ASSETS_ZIP}"
+    COMMAND "${CMAKE_COMMAND}" -E tar cf "${RECHIGROS_EMBEDDED_ASSETS_ZIP}"
+      --format=zip -- assets
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    DEPENDS ${RECHIGROS_BUNDLED_ASSET_FILES}
+    COMMENT "Archiving bundled assets for the portable Windows executable"
+    VERBATIM)
+  add_custom_target(rasterbeat_bundled_assets ALL
+    DEPENDS "${RECHIGROS_EMBEDDED_ASSETS_ZIP}")
+  # The process, file properties and task manager show the product name rather than the
+  # upstream CMake target name. The version resource is generated from the project version.
+  set(EMBEDDED_ASSETS_ZIP "${RECHIGROS_EMBEDDED_ASSETS_ZIP}")
+  configure_file(
+    "${PROJECT_SOURCE_DIR}/platform/windows/RasterBeat.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/RasterBeat.rc"
+    @ONLY)
+  target_sources(ReChigros PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/RasterBeat.rc")
+  add_dependencies(ReChigros rasterbeat_bundled_assets)
+  set_target_properties(ReChigros PROPERTIES OUTPUT_NAME "RasterBeat")
+endif()
+
 if(TARGET objectivelymvc)
   # All three framework archives are named explicitly: they reference each other in both
   # directions (Theme pulls Objectively; the GPU device pulls Objectively's Object), and the
@@ -66,6 +97,11 @@ if(TARGET miniz)
 endif()
 if(TARGET SDL3::SDL3main)
   target_link_libraries(ReChigros PRIVATE SDL3::SDL3main)
+endif()
+if(WIN32 AND NOT MSVC)
+  # SDL3's header now emits wWinMain for Unicode Windows builds; MinGW selects the Unicode
+  # startup entry only when the link explicitly asks for it.
+  target_link_options(ReChigros PRIVATE -municode)
 endif()
 if(NOT ANDROID AND NOT IOS AND NOT OHOS)
   target_link_libraries(ReChigros PRIVATE glad_gl_core_33)

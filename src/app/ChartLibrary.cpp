@@ -831,10 +831,17 @@ ChartLibrary::ImportResult ChartLibrary::importDirectory(const std::filesystem::
   std::filesystem::create_directories(temporary, error);
   if (error) throw std::runtime_error("Cannot create import directory");
   try {
-    std::filesystem::copy(directory, temporary,
-        std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing,
-        error);
-    if (error) throw std::runtime_error("Cannot copy chart directory");
+    // Copy each top-level entry into the already-created staging directory. Some Windows
+    // standard-library implementations reject a recursive copy whose destination already
+    // exists, so copying entry by entry avoids that inconsistent behaviour.
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+      if (error) break;
+      std::filesystem::copy(entry.path(), temporary / entry.path().filename(),
+          std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing,
+          error);
+      if (error) break;
+    }
+    if (error) throw std::runtime_error("Cannot copy chart directory: " + error.message());
     foldWrapperDirectories(temporary);
     return installDirectory(temporary, id, platform::pathToUtf8(absolute.filename()), false);
   } catch (...) {

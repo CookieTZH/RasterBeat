@@ -81,18 +81,12 @@ constexpr int kMsaaSamples = 4;
 // Head textures paint in this order so drag sits behind taps and flicks on top.
 constexpr int kHeadDrawOrder[3] = {kNoteTypeDrag, kNoteTypeTap, kNoteTypeFlick};
 
-constexpr float kNoteWidthBaseRatio = 0.1234375F;
+constexpr float kNoteWidthBaseRatio = 0.13919259F;
 
-// Displays narrower than 16:9 shrink the notes; wider displays are untouched.
-float noteAspectFactor(float stageWidth, float stageHeight) {
-  constexpr float kBaseAspect = 16.0F / 9.0F;
-  const float aspect = stageHeight > 1.0e-6F ? stageWidth / stageHeight : kBaseAspect;
-  return aspect < kBaseAspect ? aspect / kBaseAspect : 1.0F;
-}
-
-// Note width as a fraction of stage width.
-float noteWidthRatio(float stageWidth, float stageHeight) {
-  return kNoteWidthBaseRatio * noteAspectFactor(stageWidth, stageHeight);
+// Note width as a fraction of stage width, matching PhiPlayer's
+// (989 / skinSize) * p(0.19) for the 1000px official skin (p uses width / 1350).
+float noteWidthRatio(float, float) {
+  return kNoteWidthBaseRatio;
 }
 
 void bindDefaultBlend() {

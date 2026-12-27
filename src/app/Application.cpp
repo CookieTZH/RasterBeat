@@ -310,8 +310,12 @@ bool Application::initialize() {
   // Decode the two home images while the driver creates the window and GL context.
   app_ = std::make_unique<AppContext>(
       dataRootOverride_.empty() ? platform::userDataRoot() / "app" : dataRootOverride_);
+  SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "data root: %s", app_->dataRoot.string().c_str());
+  app_->seedBundledSample();
   app_->textures.prefetch(platform::assetRoot() / "res/meow.png", 320);
   app_->textures.prefetch(platform::assetRoot() / "res/github.png", 128);
+  app_->textures.prefetch(platform::assetRoot() / "app/rasterbeat_icon.png", 512);
+  app_->textures.prefetch(platform::assetRoot() / "app/icon.png", 512);
   // Only start CPU work here. Neither home nor the loading panel needs gameplay FBOs.
   renderer_ = std::make_unique<render::GameRenderer>();
   if (!renderer_->initializeBegin(platform::assetRoot(), installedSkinDirectory(*app_))) return false;
@@ -347,7 +351,7 @@ bool Application::initialize() {
   // window on the user's desktop.
   if (batchMode_) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
-  window_ = SDL_CreateWindow("ReChigros", windowWidthOverride_, windowHeightOverride_, windowFlags);
+  window_ = SDL_CreateWindow("RasterBeat", windowWidthOverride_, windowHeightOverride_, windowFlags);
   if (window_ == nullptr) {
     std::cerr << "SDL_CreateWindow: " << SDL_GetError() << '\n';
     return false;
@@ -542,6 +546,12 @@ bool Application::initialize() {
         static_cast<double>(launchFrequency);
     std::printf("launch: %-22s %7.1f ms\n", "unattributed",
         std::max(0.0, totalMs - launchAccountedMs));
+  }
+  // Only a plain interactive launch gets the splash. Capture, batch, recording and path-open
+  // runs already name the screen or input they exercise, and must not be delayed or redirected.
+  if (screenSetup_.empty() && initialPath_.empty() && !commandLineRecording_ && !batchMode_
+      && capturePath_.empty() && replayPlaybackPath_.empty() && recordOutputPath_.empty()) {
+    app_->screen = Screen::Splash;
   }
   return true;
 }
@@ -822,7 +832,7 @@ int Application::run() {
 
     ++renderedFrames_;
     const int screenIndex = static_cast<int>(app_->screen);
-    if (screenIndex >= 0 && screenIndex < 7) ++screenFrameCounts_[screenIndex];
+    if (screenIndex >= 0 && screenIndex < 10) ++screenFrameCounts_[screenIndex];
     if (batchMode_) {
       updateBatchMode();
       if (renderedFrames_ >= frameLimit_) running = false;
@@ -1074,8 +1084,8 @@ void Application::updateBatchMode() {
 }
 
 void Application::printBatchSummary() {
-  static const char* kScreenNames[7] = {"Home", "Library", "Detail", "Game", "Result",
-      "Calibration", "Settings"};
+  static const char* kScreenNames[10] = {"Home", "Library", "Detail", "Game", "Result",
+      "Calibration", "Settings", "Render", "Community", "Splash"};
   const int gameFrames = screenFrameCounts_[static_cast<int>(Screen::Game)];
   const int resultFrames = screenFrameCounts_[static_cast<int>(Screen::Result)];
   const bool homeOnly = initialPath_.empty();
@@ -1133,7 +1143,7 @@ void Application::printBatchSummary() {
   std::cout << "backdrop: module=" << (backdrop_ != nullptr && backdrop_->ready() ? 1 : 0)
             << " captured=" << (captureDone_ && !captureFailed_ ? 1 : 0) << '\n';
   std::cout << "screens:";
-  for (int index = 0; index < 7; ++index) {
+  for (int index = 0; index < 10; ++index) {
     if (screenFrameCounts_[index] > 0) {
       std::cout << ' ' << kScreenNames[index] << '=' << screenFrameCounts_[index];
     }
@@ -1438,7 +1448,11 @@ void Application::captureFramebufferIfRequested() {
 
   const auto rowBytes = static_cast<std::size_t>(width) * 4;
   std::vector<std::uint8_t> pixels(rowBytes * static_cast<std::size_t>(height));
+  // The offscreen path renders only the gameplay field and its HUD; it has no interface pass.
+  // Pause and practice plates live in the interface, so paused captures must read the real
+  // framebuffer after the overlay has been drawn.
   const bool offscreen = app_->screen == Screen::Game &&
+      app_->game.pause == GameRuntime::Pause::None &&
       captureGameplayFrame(*app_, width, height, pixels);
   if (!offscreen) {
     render::gl::bindScreenFramebuffer();
@@ -1522,6 +1536,8 @@ void Application::drawCurrentScreen() {
     case Screen::Render: drawRenderScreen(*app_); break;
     case Screen::Calibration: drawCalibrationScreen(*app_); break;
     case Screen::Result: drawResultScreen(*app_); break;
+    case Screen::Community: drawCommunityScreen(*app_); break;
+    case Screen::Splash: drawSplashScreen(*app_); break;
     case Screen::Game: break;
   }
 }
@@ -1792,6 +1808,7 @@ void Application::handleKeyDown(const SDL_Event& event) {
         if (!closeDetailSettings()) navigateTo(*app_, Screen::Library);
         break;
       case Screen::Result: gameQuitToMenu(*app_); break;
+      case Screen::Community: navigateTo(*app_, Screen::Home); break;
       default: break;
     }
     return;

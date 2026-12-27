@@ -1,13 +1,22 @@
 {
-  "name": "Chigros",
-  "holdAtlas": [50, 52.5],
-  "holdAtlasMH": [50, 95],
-  "hitFx": [5, 6],
+  "name": "Phigros Official",
+  "holdAtlas": [
+    50,
+    50
+  ],
+  "holdAtlasMH": [
+    50,
+    50
+  ],
+  "hitFx": [
+    6,
+    5
+  ],
   "hitFxScale": 0.95,
   "hitFxDuration": 0.5,
   "hitFxRotate": false,
   "hitFxTinted": true,
-  "hideParticles": false,
+  "hideParticles": true,
   "holdKeepHead": false,
   "holdRepeat": false,
   "holdCompact": false

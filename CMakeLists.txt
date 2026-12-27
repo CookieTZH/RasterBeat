@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(ReChigros VERSION 0.1.0 LANGUAGES C CXX)
+project(ReChigros VERSION 1.0.2612.0 LANGUAGES C CXX)
+
+# The Windows version resource is compiled from a configured .rc file.
+if(WIN32)
+  enable_language(RC)
+endif()
 
 # miniaudio's iOS backend is Objective-C and the document picker is Objective-C++, so both
 # languages have to be enabled before a translation unit can be marked OBJC/OBJCXX. Apple's

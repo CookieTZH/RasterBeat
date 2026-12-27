@@ -32,6 +32,8 @@ void startAdhocReplay(AppContext& context, const std::filesystem::path& chartFil
     const std::filesystem::path& replayFile);
 
 void drawHomeScreen(AppContext& context);
+// The fixed, input-independent launch sequence shown before the home page.
+void drawSplashScreen(AppContext& context);
 void drawLibraryScreen(AppContext& context);
 void leaveLibraryScreen();
 [[nodiscard]] int libraryScrollPosition();
@@ -71,6 +73,7 @@ void calibrationTapMarkerDiagnostics(float& markerY, bool& markerVisible,
 // shift whenever a row is added above it.
 [[nodiscard]] std::vector<std::array<float, 4>> registeredSettingsControlRects();
 void drawResultScreen(AppContext& context);
+void drawCommunityScreen(AppContext& context);
 // Whether the settlement's judgement distribution overlay is open. The page keeps it as
 // per-visit state, so the entrance and a re-entry can be checked without a pointer.
 [[nodiscard]] bool resultHistogramVisible();

@@ -460,7 +460,7 @@ function Build-Desktop {
     Invoke-ToolChecked -FilePath $script:CMake -ArgumentList $build `
         -LogPath (Get-LogPath $directory 'build') -Activity 'Compile' | Out-Null
 
-    $application = Join-Path $directory 'src\app\ReChigros.exe'
+    $application = Join-Path $directory 'src\app\RasterBeat.exe'
     if (-not $IsWindowsHost) { $application = Join-Path $directory 'src\app\ReChigros' }
     if (-not (Test-Path -LiteralPath $application)) {
         throw "The build finished but the application binary is missing: $application"

@@ -1,0 +1,12 @@
+{
+  "name": "Chronostasis",
+  "chart": "chart.json",
+  "music": "Chronostasis.ogg",
+  "illustration": "Illustration.png",
+  "level": "IN Lv.15",
+  "difficulty": "IN 15",
+  "composer": "黑皇帝",
+  "charter": "Gausbon fixed by XMT",
+  "illustrator": "Sand",
+  "chartOffsetMs": 0
+}

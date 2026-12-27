@@ -816,7 +816,8 @@ void drawResultScreen(AppContext& context) {
       }
     }
   }
-  const bool exitPressed = button("##result_exit", "res/continue.png", exitBox, ui::edgePlate(false));
+  const bool exitPressed = button("##result_exit", "res/return.png", exitBox,
+      ui::edgePlate(false));
   if (replayActions) {
     ui::PanelStyle chip = ui::edgePlate(false);
     chip.straightRight = false;

@@ -3,7 +3,9 @@ add_library(rechigros_platform STATIC
   Archive.cpp
   FileDialog.cpp
   FileSystem.cpp
-  Gif.cpp)
+  Gif.cpp
+  Http.cpp
+  EmbeddedAssets.cpp)
 if(IOS)
   # The document picker is Objective-C++ and needs the UIKit view controller SDL owns, so
   # it lives beside the shared dialog sources rather than in a generic branch.
@@ -34,6 +36,10 @@ if(OHOS)
 endif()
 target_include_directories(rechigros_platform PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(rechigros_platform PUBLIC ${RECHIGROS_SDL_TARGET} miniz)
+if(WIN32)
+  # The online chart browser uses the Windows HTTP stack; no TLS library is bundled.
+  target_link_libraries(rechigros_platform PUBLIC winhttp)
+endif()
 target_compile_features(rechigros_platform PUBLIC cxx_std_20)
 
 if(APPLE)

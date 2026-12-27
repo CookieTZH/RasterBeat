@@ -618,6 +618,9 @@ std::string aspectRatioText(const AppContext& context) {
 std::vector<Block> buildVideoBlocks(const Metrics& m, AppContext& context) {
   std::vector<Block> blocks;
   BlockBuilder builder{m, blocks};
+  builder.heading("模式");
+  builder.toggle("video.autoplay", "自动播放（AutoPlay）", &context.settings.autoplay);
+  builder.sectionGap();
   builder.heading("画面");
   builder.slider("video.ui_scale", "界面缩放", SliderBind::UiScale, 0.85F, 2.0F, 0.05F,
       ValueFormat::TwoDecimals);
@@ -634,7 +637,6 @@ std::vector<Block> buildVideoBlocks(const Metrics& m, AppContext& context) {
 
   builder.heading("游玩显示");
   builder.toggle("video.mirror", "镜像演示（X 轴）", &context.settings.mirrorX);
-  builder.toggle("video.autoplay", "自动演示", &context.settings.autoplay);
   builder.toggle("video.challenge", "挑战模式", &context.settings.challengeMode);
   builder.toggle("video.lowres", "低分辨率模式", &context.settings.lowResolutionMode);
   builder.toggle("video.antialias", "抗锯齿", &context.settings.antialias);

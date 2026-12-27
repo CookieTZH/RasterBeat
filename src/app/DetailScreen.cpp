@@ -211,10 +211,10 @@ double dialogEase(double startSec, double nowSec) {
 }
 
 // The information dialog: one 75 degree parallelogram carrying the title and the record
-// details, with a black action strip along the bottom. The panel is as tall as the maximum
-// dialog height (86% of the window) and the message block expands to fill the content
-// area; the panel eases in from 65% size over 200 ms, back out over 140 ms, and
-// dims the page behind it to half black.
+// details, with a black action strip along the bottom. The panel is measured from the seven
+// record rows so it closes tightly around its content instead of covering most of the
+// illustration; it eases in from 65% size over 200 ms, back out over 140 ms, and dims the
+// page behind it to half black.
 // Returns false once the close animation has finished.
 bool drawInfoDialog(AppContext& context, ui::Paint* drawList, const ui::Canvas& canvas,
     const ChartRecord& record, double startSec, double& closeStartSec, ui::Point viewport) {
@@ -257,9 +257,10 @@ bool drawInfoDialog(AppContext& context, ui::Paint* drawList, const ui::Canvas& 
   const float ruleBlock = 6.0F * design + 2.0F * design + 12.0F * design;
   const float messageSpacing = 4.0F * design;
   const float messagePad = 4.0F * design;
-  // The panel is measured against the maximum dialog height: the message scroll
-  // expands to fill whatever the title and rule leave over.
-  const float totalHeight = std::max(stripHeight * 3.0F, viewHeight * 0.86F);
+  // Measure the panel from its contents. Keeping the old window-relative minimum left a
+  // large empty slab under the last row and hid most of the illustration behind the modal.
+  const float totalHeight = stripHeight + padTop + titleBlock + ruleBlock + messagePad
+      + kLineCount * (messageLine + messageSpacing) + padBottom;
   const float contentHeight = totalHeight - stripHeight;
 
   const float panelWidth =

@@ -36,7 +36,18 @@ class GameRenderer;
 
 namespace rechigros::app {
 
-enum class Screen { Home, Library, Detail, Game, Result, Calibration, Settings, Render };
+enum class Screen {
+  Home,
+  Library,
+  Detail,
+  Game,
+  Result,
+  Calibration,
+  Settings,
+  Render,
+  Community,
+  Splash
+};
 
 // Everything needed to start one gameplay run.
 struct PlaySetup {
@@ -267,6 +278,9 @@ struct AppContext {
   int drawableHeight{720};
   float fps{};
   double nowSec{};
+  // Start time of the launch splash, or a negative value before its first frame. The splash
+  // owns a fixed duration and advances to Home without any input.
+  double splashStartSec{-1.0};
   double deltaSec{};
   double wallTimeSec{};
 

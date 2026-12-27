@@ -46,7 +46,7 @@ constexpr std::uint32_t kApIndicatorColor = 0xFFFEFFA9U; // 254, 255, 169
 // Stage geometry of the calibration view.
 constexpr float kJudgeLineHeightFactor = 0.28F;
 constexpr float kJudgeLineYFactor = 0.75F;
-constexpr float kNoteWidthFactor = 0.1234375F;
+constexpr float kNoteWidthFactor = 0.13919259F;
 constexpr const char* kCalibrationHint = "听到节拍时点击左侧区域，调整到音符与判定线同时到达";
 
 struct Metrics {

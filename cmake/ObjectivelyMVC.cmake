@@ -11,6 +11,18 @@ endif()
 configure_file("${CMAKE_CURRENT_LIST_DIR}/OmvcConfig.h.in" "${OMVC_CONFIG_DIR}/Config.h" @ONLY)
 set(OMVC_INCLUDES "${OMVC_CONFIG_DIR}"
   "${OMVC_ROOT}/objectively-src" "${OMVC_ROOT}/objectivelygpu-src" "${OMVC_ROOT}/objectivelymvc-src")
+if(WIN32 AND NOT MSVC)
+  # MinGW provides neither the Windows dlfcn shim nor GNU regex. The vendored copies are
+  # the same ones the upstream MSVC build fetches.
+  list(PREPEND OMVC_INCLUDES
+    "${PROJECT_SOURCE_DIR}/third_party/dlfcn-win32"
+    "${PROJECT_SOURCE_DIR}/third_party/gnu-regex"
+    "${PROJECT_SOURCE_DIR}/third_party/iconv/include")
+  add_library(rechigros_windows_dl STATIC
+    "${PROJECT_SOURCE_DIR}/third_party/dlfcn-win32/dlfcn.c")
+  target_include_directories(rechigros_windows_dl PUBLIC
+    "${PROJECT_SOURCE_DIR}/third_party/dlfcn-win32")
+endif()
 set(OMVC_PUBLIC_INCLUDES ${OMVC_INCLUDES})
 set(OMVC_DEP_INCLUDES
   "${RECHIGROS_SDL_SOURCE}/include" "${SDL3_SOURCE_DIR}/include" "${sdl3_SOURCE_DIR}/include"
@@ -141,6 +153,8 @@ list(FILTER objectively_sources EXCLUDE REGEX "/(RESTClient|URLSession|URLSessio
 if(MSVC)
   list(APPEND objectively_sources "${OMVC_WINDOWS_ROOT}/Sources/Windowly.c"
     "${OMVC_WINDOWS_ROOT}/Sources/gnu/regex.c")
+elseif(WIN32)
+  list(APPEND objectively_sources "${PROJECT_SOURCE_DIR}/third_party/gnu-regex/regex.c")
 endif()
 file(GLOB objectivelygpu_sources CONFIGURE_DEPENDS "${OMVC_ROOT}/objectivelygpu-src/ObjectivelyGPU/*.c")
 file(GLOB objectivelymvc_sources CONFIGURE_DEPENDS "${OMVC_ROOT}/objectivelymvc-src/ObjectivelyMVC/*.c")
@@ -154,6 +168,11 @@ if(MSVC)
     "${OMVC_WINDOWS_ROOT}/libs/pthread/lib/${OMVC_WINDOWS_ARCH}/pthread.lib"
     "${OMVC_WINDOWS_ROOT}/libs/iconv/lib/${OMVC_WINDOWS_ARCH}/iconv.lib"
     rechigros_windows_dl ws2_32 legacy_stdio_definitions)
+elseif(WIN32)
+  # win-iconv is vendored as a static archive because MinGW does not ship iconv. Linking it
+  # through the interface target reaches every tool that pulls in Objectively.
+  target_link_libraries(objectively INTERFACE rechigros_windows_dl
+    "${PROJECT_SOURCE_DIR}/third_party/iconv/lib/libiconv.a")
 else()
   if(CMAKE_DL_LIBS)
     target_link_libraries(objectively INTERFACE ${CMAKE_DL_LIBS})

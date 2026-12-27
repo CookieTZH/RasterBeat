@@ -196,7 +196,7 @@ private:
   // True while a --record encode is being advanced from the run loop.
   bool commandLineRecording_{};
   bool batchOk_{};
-  int screenFrameCounts_[7]{};
+  int screenFrameCounts_[10]{};
   // Synthetic input timing for the verification runs: a positive value presses the notes
   // late by that many milliseconds, which is how a mistimed judgement is produced.
   // Whether the platform text input is running, so the on-screen keyboard follows focus.

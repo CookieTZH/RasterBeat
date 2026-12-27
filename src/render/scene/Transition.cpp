@@ -120,7 +120,7 @@ float stageTextureAlpha(bool introStarted, float introLineScaleValue, float intr
     float backgroundDim, bool inOutro, float outroElapsedSec) noexcept {
   const float mix = introStarted ? introDimMix : 0.0F;
   const float dim = clamp01(backgroundDim);
-  const float gameplayEnd = 0.5F * (1.0F - 0.7F * dim);
+  const float gameplayEnd = 1.0F - 0.7F * dim;
   const float target = INTRO_START_BRIGHTNESS + (gameplayEnd - INTRO_START_BRIGHTNESS) * mix;
   const float overlay = 0.7F * dim * mix;
   const float introAlpha = clamp01(target / std::max(0.05F, 1.0F - overlay));

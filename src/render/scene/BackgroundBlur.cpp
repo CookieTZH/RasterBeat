@@ -42,8 +42,8 @@ void main() {
 }
 )";
 
-constexpr int kBlurIterations = 8;
-constexpr float kBlurOffsetPixels = 2.0F;
+constexpr int kBlurIterations = 3;
+constexpr float kBlurOffsetPixels = 1.5F;
 } // namespace
 
 class BackgroundBlur::Impl {
@@ -115,8 +115,8 @@ const gl::Texture* BackgroundBlur::ensure(int viewWidth, int viewHeight,
 
 bool BackgroundBlur::rebuild(int viewWidth, int viewHeight, const gl::Texture& artwork) {
   // The pass downsamples the whole viewport before blurring.
-  const int targetWidth = std::max(128, viewWidth / 8);
-  const int targetHeight = std::max(128, viewHeight / 8);
+  const int targetWidth = std::max(128, viewWidth / 4);
+  const int targetHeight = std::max(128, viewHeight / 4);
   if (!impl_->downsampled.resize(targetWidth, targetHeight) ||
       !impl_->ping.resize(targetWidth, targetHeight) ||
       !impl_->pong.resize(targetWidth, targetHeight)) {
