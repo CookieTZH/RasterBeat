@@ -25,6 +25,16 @@
 #include <TargetConditionals.h>
 #endif
 
+#if defined(_WIN32)
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -42,6 +52,24 @@
 
 namespace rechigros::app {
 namespace {
+
+#if defined(_WIN32)
+// Reports the process DPI awareness the window was created under. 0 unaware, 1 system,
+// 2 per-monitor, 3 invalid/unknown; a value of 0 or 1 on a scaled display explains a
+// bitmap-stretched (blurry) window.
+int windowsDpiAwareness() {
+  using GetThreadContextFn = HANDLE(WINAPI*)(void);
+  using GetAwarenessFn = int(WINAPI*)(HANDLE);
+  const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+  if (user32 == nullptr) return -1;
+  const auto getThreadContext = reinterpret_cast<GetThreadContextFn>(reinterpret_cast<void*>(
+      GetProcAddress(user32, "GetThreadDpiAwarenessContext")));
+  const auto getAwareness = reinterpret_cast<GetAwarenessFn>(reinterpret_cast<void*>(
+      GetProcAddress(user32, "GetAwarenessFromDpiAwarenessContext")));
+  if (getThreadContext == nullptr || getAwareness == nullptr) return -1;
+  return getAwareness(getThreadContext());
+}
+#endif
 
 // A drop or picker answer waits for this many rendered frames before its import starts, so
 // the platform window has settled and the import does not run during the launch transition.
@@ -432,6 +460,22 @@ bool Application::initialize() {
       }
     }
     if (!std::isfinite(displayDpi_) || displayDpi_ <= 0.0F) displayDpi_ = 380.0F;
+  }
+  {
+    int logWidth = 0;
+    int logHeight = 0;
+    int logPixelWidth = 0;
+    int logPixelHeight = 0;
+    SDL_GetWindowSize(window_, &logWidth, &logHeight);
+    SDL_GetWindowSizeInPixels(window_, &logPixelWidth, &logPixelHeight);
+    int awareness = -1;
+#if defined(_WIN32)
+    awareness = windowsDpiAwareness();
+#endif
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+        "[display] scale=%.2f dpi=%.0f window=%dx%d pixels=%dx%d dpi_awareness=%d",
+        SDL_GetWindowDisplayScale(window_), displayDpi_, logWidth, logHeight, logPixelWidth,
+        logPixelHeight, awareness);
   }
   // UI labels retain the original pixel-density-aware glyph cache.
   ui::fontCache().initialize(platform::assetRoot());
@@ -1830,6 +1874,13 @@ void Application::syncWindowMetrics() {
   SDL_GetWindowSizeInPixels(window_, &drawableWidth, &drawableHeight);
   app_->drawableWidth = std::max(1, drawableWidth);
   app_->drawableHeight = std::max(1, drawableHeight);
+  // Moving the window to a display with a different scale, or changing the display scale,
+  // updates the density the flick threshold and the loading panel read. Zero or non-finite
+  // reports keep the value established at startup.
+  {
+    const float scale = SDL_GetWindowDisplayScale(window_);
+    if (std::isfinite(scale) && scale > 0.0F) displayDpi_ = 96.0F * scale;
+  }
   app_->displayDpi = displayDpi_;
   if (drawableWidth != lastDrawableWidth_ || drawableHeight != lastDrawableHeight_) {
     lastDrawableWidth_ = drawableWidth;

@@ -14,7 +14,45 @@
 #include <filesystem>
 #include <string>
 
+#if defined(_WIN32)
+# include <windows.h>
+#endif
+
+namespace {
+
+// The Windows build is a GUI-subsystem executable, so double-clicking it never flashes a
+// console window. When it is started from an existing terminal the diagnostics printed to
+// stdout/stderr would otherwise be lost: attach to the parent console, but only when the
+// standard streams are not already connected to a console, pipe or redirected file. An
+// unconditional reopen on "CONOUT$" used to discard output captured by the caller.
+void enableParentConsole() {
+#if defined(_WIN32)
+  const auto validHandle = [](DWORD which) {
+    const HANDLE handle = GetStdHandle(which);
+    return handle != nullptr && handle != INVALID_HANDLE_VALUE
+        && GetFileType(handle) != FILE_TYPE_UNKNOWN;
+  };
+  const bool stdoutOk = validHandle(STD_OUTPUT_HANDLE);
+  const bool stderrOk = validHandle(STD_ERROR_HANDLE);
+  if (stdoutOk && stderrOk) return;
+  if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+    if (!stdoutOk) {
+      std::freopen("CONOUT$", "w", stdout);
+      std::setvbuf(stdout, nullptr, _IONBF, 0);
+    }
+    if (!stderrOk) {
+      std::freopen("CONOUT$", "w", stderr);
+      std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
+    SetConsoleOutputCP(CP_UTF8);
+  }
+#endif
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
+  enableParentConsole();
   for (int index = 1; index < argc; ++index) {
     const char* argument = argv[index];
     if (argument == nullptr) continue;

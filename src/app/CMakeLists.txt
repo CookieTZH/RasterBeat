@@ -65,6 +65,10 @@ if(WIN32)
   # The process, file properties and task manager show the product name rather than the
   # upstream CMake target name. The version resource is generated from the project version.
   set(EMBEDDED_ASSETS_ZIP "${RECHIGROS_EMBEDDED_ASSETS_ZIP}")
+  # Side-by-side manifest: declares PerMonitorV2 DPI awareness up front so Windows never
+  # bitmap-stretches the window when display scaling is above 100%.
+  set(RECHIGROS_APP_MANIFEST "${PROJECT_SOURCE_DIR}/platform/windows/RasterBeat.manifest")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RECHIGROS_APP_MANIFEST}")
   configure_file(
     "${PROJECT_SOURCE_DIR}/platform/windows/RasterBeat.rc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/RasterBeat.rc"
@@ -72,6 +76,11 @@ if(WIN32)
   target_sources(ReChigros PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/RasterBeat.rc")
   add_dependencies(ReChigros rasterbeat_bundled_assets)
   set_target_properties(ReChigros PROPERTIES OUTPUT_NAME "RasterBeat")
+  # GUI subsystem: double-clicking the executable must not open a console window for the
+  # launch/run diagnostics printed to stdout. Output redirected to a file or pipe still
+  # works, and main.cpp attaches to the parent console when the process is started from a
+  # terminal, so --help / --self-test / batch logs stay visible there.
+  set_target_properties(ReChigros PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
 if(TARGET objectivelymvc)
